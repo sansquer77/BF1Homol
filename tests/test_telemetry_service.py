@@ -27,6 +27,17 @@ def test_snapshot_uses_authenticated_user_and_materialized_v3_data():
          patch("db.repo_bets.get_posicoes_participantes_df", return_value=positions), \
          patch("db.repo_bets.get_participantes_temporada_df", return_value=users), \
          patch("db.circuitos_utils.get_circuit_coordinates", return_value=None), \
+         patch("db.circuitos_utils.get_circuit_facts", return_value={
+             "first_grand_prix": 2016, "laps": 51, "race_distance_km": 306.049,
+             "circuit_length_km": 6.003, "fastest_lap": "1:43.009",
+         }), \
+         patch("services.circuit_winner_service.get_circuit_last_result", return_value={"winner": "Sergio Pérez", "fastest_lap": "1:22.996", "fastest_lap_year": 2025}), \
+         patch("services.classification_service.build_classification_summary", return_value={
+             "entries": [
+                 {"position": 1, "participant": "Beto", "valid_total": 31.0},
+                 {"position": 2, "participant": "Ana", "valid_total": 20.0},
+             ],
+         }), \
          patch("services.rules_service.get_regras_aplicaveis", return_value={
              "nome_regra": "Sprint 2026", "quantidade_fichas": 10, "fichas_por_piloto": 5,
              "qtd_minima_pilotos": 2, "mesma_equipe": False, "descarte": True,
@@ -41,6 +52,10 @@ def test_snapshot_uses_authenticated_user_and_materialized_v3_data():
     assert snapshot["user_name"] == "Ana"
     assert snapshot["next_race"]["id"] == 20
     assert snapshot["next_race"]["circuit_id"] == "baku"
+    assert snapshot["next_race"]["circuit_facts"]["laps"] == 51
+    assert snapshot["next_race"]["circuit_facts"]["last_winner"] == "Sergio Pérez"
+    assert snapshot["next_race"]["circuit_facts"]["last_fastest_lap"] == "1:22.996"
+    assert snapshot["next_race"]["circuit_facts"]["last_fastest_lap_year"] == 2025
     assert snapshot["next_race"]["has_bet"] is True
     assert snapshot["next_race"]["weather"]["available"] is False
     assert snapshot["metrics"] == {"current_position": 2, "points": 18.0, "bets_submitted": 2, "races_total": 2}
@@ -50,6 +65,8 @@ def test_snapshot_uses_authenticated_user_and_materialized_v3_data():
     assert snapshot["current_rules"]["position_points"] == [8, 7, 6, 5, 4, 3, 2, 1]
     assert snapshot["evolution"][0]["cumulative_points"] == 18.0
     assert snapshot["ranking"][0]["name"] == "Beto"
+    assert snapshot["ranking"][0]["points"] == 31.0
+    assert snapshot["ranking"][1]["is_current_user"] is True
     assert "email" not in snapshot["ranking"][0]
 
 
@@ -59,6 +76,7 @@ def test_snapshot_returns_valid_empty_contract():
          patch("db.repo_bets.get_apostas_df", return_value=empty), \
          patch("db.repo_bets.get_posicoes_participantes_df", return_value=empty), \
          patch("db.repo_bets.get_participantes_temporada_df", return_value=empty), \
+         patch("services.classification_service.build_classification_summary", return_value={"entries": []}), \
          patch("services.rules_service.get_regras_aplicaveis", return_value={"penalidade_auto_percent": 20}):
         snapshot = build_telemetry_snapshot(7, "Ana", "2026")
 

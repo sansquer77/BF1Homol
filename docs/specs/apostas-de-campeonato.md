@@ -2,8 +2,8 @@
 tipo: spec
 area: campeonato
 status: implementado
-versao: 1.2
-atualizado: 2026-09-13
+versao: 1.3
+atualizado: 2026-09-20
 relacionados:
   - "[[02_regras_de_negocio]]"
   - "[[specs/deadline-de-apostas]]"
@@ -59,6 +59,8 @@ e master registram o resultado; inativos não apostam.
    identifica pendentes por `user_id` e não concede escrita sobre apostas alheias.
 9. O histórico administrativo é somente leitura e mantém todas as alterações
    registradas em `championship_bets_log`.
+10. A análise textual do email pode exibir um **índice lúdico de ousadia**, mas
+    nunca o apresenta como probabilidade estatística de acerto.
 
 ## Interface, serviços e dados
 
@@ -82,6 +84,8 @@ e master registram o resultado; inativos não apostam.
 10. Dado participante sem aposta, quando abrir o acompanhamento, então seu nome
     consta como pendente sem expor credenciais ou outros dados sensíveis.
 11. Dado perfil participante, quando chamar a gestão diretamente, então a API nega.
+12. Dada confirmação por email, quando houver análise da aposta, então qualquer
+    percentual opinativo é rotulado como índice lúdico e acompanhado de aviso explícito.
 
 ## Verificação
 
@@ -107,6 +111,8 @@ e master registram o resultado; inativos não apostam.
 - [x] Implantar gestão e acompanhamento V4. Fecha: critérios 9 a 11.
 
 ## Changelog
+
+- `1.3` — 2026-09-20 — Email substitui probabilidade decorativa por índice lúdico de ousadia explicitamente não estatístico.
 
 - `1.2` — 2026-09-13 — Gestão V4 adicionada com adesão, pendências, distribuições, histórico e resultado oficial.
 - `1.1` — 2026-09-08 — Contratos V4 migrados para Next.js/FastAPI, mantendo deadline fail-closed, histórico e compatibilidade das tabelas `championship_*`.

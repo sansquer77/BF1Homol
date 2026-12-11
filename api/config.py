@@ -17,7 +17,7 @@ class ApiSettings:
     restore_cookie_name: str = os.environ.get("BACKUP_REAUTH_COOKIE_NAME", "bf1_restore_authorization")
     cookie_secure: bool = os.environ.get("COOKIE_SECURE", "true").lower() != "false"
     allowed_origins: tuple[str, ...] = _csv("ALLOWED_ORIGINS", "https://bf1homol-3i2u4.ondigitalocean.app")
-    log_retention_days: int = max(1, int(os.environ.get("APPLICATION_LOG_RETENTION_DAYS", "30")))
+    log_retention_days: int = max(1, int(os.environ.get("APPLICATION_LOG_RETENTION_DAYS", "15")))
     log_export_limit: int = min(50_000, max(1, int(os.environ.get("LOG_EXPORT_MAX_ROWS", "10000"))))
 
 

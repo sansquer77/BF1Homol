@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 
 from services.access_control import AuthenticatedContext, authorize_context
+from utils.helpers import get_bf1_logo_data_uri, get_track_email_visual
 
 _EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
@@ -73,6 +74,7 @@ def _normalized_data(season: str) -> tuple[list[dict[str, Any]], list[dict[str, 
                 "date": str(row.get("data") or "")[:10],
                 "time": str(row.get("horario_prova") or "")[:8],
                 "type": str(row.get("tipo") or "Normal"),
+                "circuit_id": str(row.get("circuit_id") or "").strip(),
             })
     races.sort(key=lambda item: (item["date"], item["time"], item["race_id"]))
 
@@ -141,13 +143,42 @@ def generate_admin_bet(context: AuthenticatedContext, season: str, user_id: int,
 
 def _reminder_body(participant_name: str, race: dict[str, Any]) -> str:
     deadline = " ".join(value for value in (race["date"], race["time"]) if value).strip()
-    return (
-        f"<p>Olá, {escape(participant_name)}!</p>"
-        "<p>Seu carro ainda está na garagem: não encontramos sua aposta para "
-        f"<strong>{escape(race['name'])}</strong>.</p>"
-        f"<p>Registre suas escolhas antes do prazo <strong>{escape(deadline)}</strong>.</p>"
-        "<p>Equipe de Organização BF1</p>"
+    visual = get_track_email_visual(str(race.get("circuit_id") or ""))
+    logo = escape(get_bf1_logo_data_uri(), quote=True)
+    track_uri = escape(visual.get("track_data_uri") or "", quote=True)
+    track_html = (
+        f'<img class="track-map" src="{track_uri}" alt="Traçado do circuito">'
+        if track_uri else '<span class="track-fallback">🏁</span>'
     )
+    return f"""
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lembrete de aposta BF1</title><style>
+body{{font-family:Arial,Helvetica,sans-serif;background:#eef0f4;margin:0;padding:24px 8px;color:#252833}}
+.container{{max-width:640px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 12px 36px rgba(20,24,35,.12)}}
+.header{{background:#0b0e16;padding:22px 28px}}.logo{{width:82px;height:auto}}
+.hero{{width:100%;border-collapse:collapse;background:#141925;color:#fff}}.hero-copy{{padding:24px 12px 24px 28px;vertical-align:middle}}
+.kicker{{margin:0 0 8px;color:#ff625c;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase}}
+.title{{margin:0 0 10px;font-size:24px;line-height:1.15}}.country{{color:#c6cad5;font-size:13px}}
+.flag{{margin-right:6px;font-size:21px}}.track-cell{{width:190px;padding:16px 24px 16px 8px;text-align:center}}
+.track-map{{display:block;width:166px;max-height:132px;object-fit:contain;margin:0 auto}}.track-fallback{{font-size:52px}}
+.content{{padding:28px}}.greeting{{font-size:18px}}.alert{{margin:20px 0;padding:18px;border:1px solid #ffd1ce;border-radius:12px;background:#fff3f2}}
+.deadline{{margin:18px 0;padding:16px;border-radius:10px;background:#f5f6f8;text-align:center}}.deadline span{{display:block;color:#737986;font-size:11px;text-transform:uppercase;letter-spacing:.8px}}
+.deadline strong{{display:block;margin-top:6px;color:#171a23;font-size:20px}}.cta{{margin:22px 0 8px;color:#555b68;line-height:1.6}}
+.footer{{background:#0b0e16;padding:20px;text-align:center;font-size:12px;color:#aeb3bf}}
+@media only screen and (max-width:560px){{body{{padding:0}}.container{{border-radius:0}}.track-cell{{width:110px;padding-right:12px}}.track-map{{width:104px}}.content{{padding:20px}}}}
+</style></head><body><div class="container">
+<div class="header"><img src="{logo}" alt="BF1 Logo" class="logo"></div>
+<table role="presentation" class="hero"><tr><td class="hero-copy"><p class="kicker">Lembrete de aposta · {escape(race['type'])}</p>
+<h1 class="title">{escape(race['name'])}</h1><div class="country"><span class="flag">{escape(visual.get('flag') or '🏁')}</span>{escape(visual.get('country') or 'Próxima etapa')}</div></td>
+<td class="track-cell">{track_html}</td></tr></table>
+<div class="content"><p class="greeting">Olá, {escape(participant_name)}!</p>
+<div class="alert"><strong>Seu carro ainda está na garagem.</strong><p>Não encontramos sua aposta para esta etapa.</p></div>
+<div class="deadline"><span>Prazo para registrar</span><strong>{escape(deadline or 'Consulte o calendário')}</strong></div>
+<p class="cta">Escolha seus pilotos, distribua as fichas e confirme o palpite do 11º antes da largada.</p></div>
+<div class="footer"><p>Equipe de Organização BF1</p><p>Este é um lembrete automático do bolão.</p></div>
+</div></body></html>
+"""
 
 
 def send_admin_bet_reminder(

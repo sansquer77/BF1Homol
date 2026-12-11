@@ -244,7 +244,7 @@ def create_access_logs_table_if_missing() -> None:
 
 def create_application_logs_table_if_missing() -> None:
     """Cria o log operacional V4 sem alterar as auditorias legadas."""
-    retention_days = max(1, int(os.environ.get("APPLICATION_LOG_RETENTION_DAYS", "30")))
+    retention_days = max(1, int(os.environ.get("APPLICATION_LOG_RETENTION_DAYS", "15")))
     with get_pool().get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(
@@ -397,6 +397,7 @@ def create_missing_tables_if_needed() -> None:
                     ip_address TEXT,
                     temporada TEXT DEFAULT '{current_year}',
                     status TEXT DEFAULT 'Registrada',
+                    origem_aposta TEXT NOT NULL DEFAULT 'manual',
                     data_criacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (usuario_id) REFERENCES usuarios(id),
                     FOREIGN KEY (prova_id) REFERENCES provas(id)
@@ -487,25 +488,33 @@ def fix_sequences() -> None:
             logger.warning("⚠️  Falha no commit de fix_sequences: %s", exc)
 
 
-def backfill_log_apostas_status_nao_efetiva() -> None:
-    """Classifica registros históricos fora do prazo como 'Não efetiva'."""
+def migrate_log_apostas_classification() -> None:
+    """Adiciona origem e normaliza a classificação auditável dos logs legados."""
     try:
         with get_pool().get_connection() as conn:
             cursor = conn.cursor()
-            if table_exists(conn, "log_apostas") and "status" in get_table_columns(conn, "log_apostas"):
+            if table_exists(conn, "log_apostas"):
+                _add_column_if_missing(cursor, conn, "log_apostas", "origem_aposta", "origem_aposta TEXT NOT NULL DEFAULT 'manual'")
                 cursor.execute(
                     """
                     UPDATE log_apostas
-                    SET status = 'Não efetiva'
-                    WHERE tipo_aposta = 1
-                      AND COALESCE(automatica, 0) = 0
-                      AND COALESCE(status, '') != 'Não efetiva'
+                    SET origem_aposta = CASE WHEN COALESCE(automatica, 0) > 0 THEN 'automatica' ELSE 'manual' END,
+                        status = CASE
+                            WHEN COALESCE(automatica, 0) > 0 THEN 'Registrada'
+                            WHEN tipo_aposta = 1 THEN 'Não Registrada'
+                            ELSE 'Registrada'
+                        END
+                    WHERE COALESCE(origem_aposta, '') IN ('', 'manual', 'automatica')
                     """
                 )
                 conn.commit()
-                logger.info("✓ Backfill de status 'Não efetiva' aplicado em log_apostas")
+                logger.info("✓ Classificação de origem/status normalizada em log_apostas")
     except Exception as exc:
-        logger.debug("Erro ao aplicar backfill de status não efetiva: %s", exc)
+        logger.debug("Erro ao migrar classificação de log_apostas: %s", exc)
+
+
+# Compatibilidade para importadores/testes antigos.
+backfill_log_apostas_status_nao_efetiva = migrate_log_apostas_classification
 
 
 def run_migrations() -> None:
@@ -527,7 +536,7 @@ def run_migrations() -> None:
             add_login_attempts_ip_if_missing()
             add_penalidade_auto_percent_if_missing()
             harden_log_apostas_datetime_fields()
-            backfill_log_apostas_status_nao_efetiva()
+            migrate_log_apostas_classification()
             add_user_timezone_if_missing()
             create_access_logs_table_if_missing()
             create_application_logs_table_if_missing()

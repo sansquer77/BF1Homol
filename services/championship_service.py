@@ -8,7 +8,7 @@ from db.repo_users import get_user_by_id
 from db.repo_races import get_provas_df
 from services.rules_service import get_regras_aplicaveis
 from utils.helpers import get_bf1_logo_data_uri
-from services.email_service import enviar_email, gerar_analise_aposta_com_probabilidade
+from services.email_service import enviar_email, gerar_comentario_aposta
 from utils.datetime_utils import SAO_PAULO_TZ, now_sao_paulo, normalize_time_string, parse_datetime_sao_paulo
 from utils.input_models import ChampionshipBetInput, ChampionshipResultInput, ValidationError
 from services.access_control import authorize_context, require_operation, resolve_authenticated_context
@@ -172,20 +172,20 @@ def save_championship_bet(user_id: int, user_nome: str, champion: str, vice: str
             clear_data_cache("championship")
 
         try:
-            analise = gerar_analise_aposta_com_probabilidade(
+            analise = gerar_comentario_aposta(
                 nome_usuario=user_nome,
                 contexto_aposta=f"Campeonato F1 {season_val}",
                 detalhes_aposta=f"Campeão: {champion}; Vice: {vice}; Equipe campeã: {team}",
             )
             comentario = str(analise.get("comentario", "")).strip()
-            probabilidade = analise.get("probabilidade")
+            indice_ousadia = analise.get("indice_ousadia")
             resumo = str(analise.get("resumo", "")).strip()
 
             bloco_analise = ""
             if comentario:
                 bloco_analise += "<p><b>Comentário sarcástico:</b><br>" + "<br>".join(escape_html_text(comentario).splitlines()) + "</p>"
-            if probabilidade is not None:
-                bloco_analise += f"<p><b>Probabilidade estimada de acerto:</b> {int(probabilidade)}%</p>"
+            if indice_ousadia is not None:
+                bloco_analise += f"<p><b>Índice lúdico de ousadia:</b> {int(indice_ousadia)}%</p>"
             if resumo:
                 bloco_analise += "<p><b>Base da estimativa:</b> " + escape_html_text(resumo) + "</p>"
 
@@ -339,7 +339,7 @@ def save_championship_bet(user_id: int, user_nome: str, champion: str, vice: str
                 {bloco_analise}
             </div>''' if bloco_analise else ''}
             <p class="message">Boa sorte na temporada! Você pode revisar ou modificar sua aposta de campeonato a qualquer momento acessando sua conta no sistema.</p>
-            <p class="disclaimer"><strong>⚠️ Aviso de estimativa:</strong> a probabilidade informada é apenas uma projeção estatística/opinativa com base em informações disponíveis e pode variar a qualquer momento. Não constitui garantia de resultado esportivo nem direito a pontuação, prevalecendo sempre as regras oficiais do bolão.</p>
+            <p class="disclaimer"><strong>⚠️ Sobre a análise:</strong> o índice de ousadia é lúdico e serve apenas para dar tom ao comentário. Não representa probabilidade de acerto, garantia de resultado esportivo nem direito a pontuação; prevalecem sempre as regras oficiais do bolão.</p>
         </div>
         <div class="footer">
             <p>Equipe de Organização BF1</p>

@@ -22,12 +22,13 @@ const BET_KIND_OPTIONS: { value: string; label: string }[] = [
   { value: "on_time", label: "No prazo" },
   { value: "late", label: "Fora do prazo" },
   { value: "automatic", label: "Automática" },
+  { value: "no_ideas", label: "Sem Ideias" },
 ];
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "", label: "Todos" },
   { value: "Registrada", label: "Registrada" },
-  { value: "Não efetiva", label: "Não efetiva" },
+  { value: "Não Registrada", label: "Não Registrada" },
 ];
 
 export function LogsView() {
@@ -131,12 +132,13 @@ export function LogsView() {
   }
 
   function statusClass(status: string | null | undefined): string {
-    if (status === "Não efetiva") return "log-status log-status--warning";
+    if (status === "Não Registrada") return "log-status log-status--warning";
     return "log-status";
   }
 
   function kindLabel(item: BettingLogs["items"][number]): string {
     if (item.automatica) return "Automática";
+    if (item.origem_aposta === "sem_ideias") return "Sem Ideias";
     if (item.tipo_aposta === 1) return "Fora do prazo";
     return "No prazo";
   }
@@ -199,19 +201,21 @@ export function LogsView() {
               Data da aposta
               <input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} />
             </label>
-            <label>
-              Tipo
-              <select value={betKind} onChange={(event) => setBetKind(event.target.value)}>
-                {BET_KIND_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
-              </select>
-            </label>
-            <label>
-              Status
-              <select value={logStatus} onChange={(event) => setLogStatus(event.target.value)}>
-                {STATUS_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
-              </select>
-            </label>
-            <button className="secondary-action" type="submit">Aplicar filtros</button>
+            <div className="logs-filter-pair">
+              <label>
+                Tipo
+                <select value={betKind} onChange={(event) => setBetKind(event.target.value)}>
+                  {BET_KIND_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+              <label>
+                Status
+                <select value={logStatus} onChange={(event) => setLogStatus(event.target.value)}>
+                  {STATUS_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+            </div>
+            <button className="primary-action logs-filter-submit" type="submit">Aplicar filtros</button>
           </form>
           {!bets ? (
             <div className="calendar-state" role="status">Carregando apostas…</div>

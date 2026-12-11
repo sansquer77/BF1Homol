@@ -68,12 +68,26 @@ def build_telemetry_snapshot(
             }
 
     if next_race is not None:
-        from db.circuitos_utils import get_circuit_coordinates
+        from db.circuitos_utils import get_circuit_coordinates, get_circuit_facts
+        from services.circuit_winner_service import get_circuit_last_result
         from services.weather_service import get_race_weather
         try:
             coordinates = get_circuit_coordinates(next_race["circuit_id"]) if next_race["circuit_id"] else None
+            circuit_facts = get_circuit_facts(next_race["circuit_id"]) if next_race["circuit_id"] else None
+            last_result = get_circuit_last_result(next_race["circuit_id"]) if next_race["circuit_id"] else None
         except Exception:
             coordinates = None
+            circuit_facts = None
+            last_result = None
+        if circuit_facts or last_result:
+            next_race["circuit_facts"] = {
+                **(circuit_facts or {}),
+                "last_winner": (last_result or {}).get("winner"),
+                "last_fastest_lap": (last_result or {}).get("fastest_lap"),
+                "last_fastest_lap_year": (last_result or {}).get("fastest_lap_year"),
+            }
+        else:
+            next_race["circuit_facts"] = None
         if coordinates:
             next_race["weather"] = get_race_weather(coordinates[0], coordinates[1], datetime.fromisoformat(next_race["starts_at"]), now=now_sp)
         else:
@@ -116,17 +130,17 @@ def build_telemetry_snapshot(
         except (TypeError, ValueError):
             continue
 
-    totals: dict[int, float] = {}
-    for row in position_rows:
-        totals[row["user_id"]] = totals.get(row["user_id"], 0.0) + row["points"]
-    ranking = []
-    for rank, (rank_user_id, points) in enumerate(sorted(totals.items(), key=lambda item: (-item[1], names.get(item[0], "")))[:3], start=1):
-        ranking.append({
-            "position": rank,
-            "name": names.get(rank_user_id, "Participante"),
-            "points": round(points, 2),
-            "is_current_user": rank_user_id == int(user_id),
-        })
+    # spec: telemetria-v4 v1.9 — critério 3
+    # O resumo deve usar a mesma posição e o mesmo Total Válido da Classificação,
+    # sem manter um segundo cálculo que ignore bônus ou descarte.
+    from services.classification_service import build_classification_summary
+    classification = build_classification_summary(season)
+    ranking = [{
+        "position": int(entry["position"]),
+        "name": str(entry["participant"]),
+        "points": round(_number(entry["valid_total"]), 2),
+        "is_current_user": str(entry["participant"]) == str(user_name),
+    } for entry in classification.get("entries", [])[:3]]
 
     own_bet_races: set[int] = set()
     automatic_generation = 0

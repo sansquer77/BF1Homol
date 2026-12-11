@@ -2,8 +2,8 @@
 tipo: spec
 area: gestao-administrativa-de-apostas
 status: implementado
-versao: 1.1
-atualizado: 2026-09-16
+versao: 1.2
+atualizado: 2026-09-20
 relacionados:
   - "[[specs/apostas-de-prova]]"
   - "[[specs/apostas-automaticas]]"
@@ -57,6 +57,9 @@ Somente usuários ativos com perfil `admin` ou `master`.
 8. O operador pode gerar uma imagem PNG do relatório de cobertura, com logo,
     barra de progresso por participante e identidade visual institucional.
 9. Nenhuma tabela ou coluna PostgreSQL é adicionada ou alterada.
+10. O lembrete de aposta usa a identidade visual das comunicações de prova e
+    destaca etapa, país, bandeira, traçado disponível e prazo sem expor os
+    destinatários enviados em CCO.
 
 ## Interface, serviços e dados
 
@@ -78,10 +81,13 @@ Somente usuários ativos com perfil `admin` ou `master`.
 8. Dada a aba Relatórios, quando solicita o download da imagem, então recebe um PNG com logo, título, tabela e data de geração.
 9. Dado perfil participante ou inativo, quando consulta ou altera o módulo, então recebe acesso negado.
 10. Dada temporada diferente, quando o seletor global muda, então toda a gestão e os relatórios são recarregados nesse escopo.
+11. Dada prova com participantes pendentes, quando o lembrete é composto, então
+    o email apresenta a etapa e o prazo em layout responsivo consistente com a
+    confirmação de aposta.
 
 ## Verificação
 
-- Critérios 1–10 — testes de serviço, autorização, contrato OpenAPI e contrato estático do frontend.
+- Critérios 1–11 — testes de serviço, autorização, contrato OpenAPI e contrato estático do frontend.
 - Responsividade, envio SMTP real e renderização visual da imagem — verificação manual em homologação.
 
 ## Pendências
@@ -99,9 +105,11 @@ Somente usuários ativos com perfil `admin` ou `master`.
 - [x] Passo 2 — lembretes e geração automática. Fecha: critérios 2–5 e 8.
 - [x] Passo 3 — tela responsiva, menu, contratos e testes. Fecha: critérios 1–9.
 - [x] Passo 4 — exportação do relatório de cobertura como imagem institucional. Fecha: critério 10.
+- [x] Passo 5 — padronização visual responsiva dos lembretes. Fecha: critério 11.
 
 ## Changelog
 
+- `1.2` — 2026-09-20 — Lembretes recebem hero da etapa, traçado e prazo destacado no padrão dos emails de prova.
 - `1.1` — 2026-09-16 — Adicionado botão de download de imagem do relatório de cobertura de apostas.
 - `1.0` — 2026-09-13 — Gestão V4 entregue com visões por prova/usuário, lembretes, geração automática e relatório anual.
 - `0.1` — 2026-09-13 — Intenção, compatibilidade V3.5 e relatório anual especificados.

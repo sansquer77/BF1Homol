@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import asyncio
 import re
 import time
 import uuid
@@ -31,9 +32,23 @@ async def lifespan(_: FastAPI):
     from db.master_user_manager import MasterUserManager
     run_migrations()
     MasterUserManager.create_master_user()
+    retention_task = asyncio.create_task(_application_log_retention_loop())
     yield
+    retention_task.cancel()
+    try:
+        await retention_task
+    except asyncio.CancelledError:
+        pass
     from db.connection_pool import close_pool
     close_pool()
+
+
+async def _application_log_retention_loop() -> None:
+    """Executa limpeza diária; startup já faz a limpeza inicial nas migrations."""
+    while True:
+        await asyncio.sleep(24 * 60 * 60)
+        from db.repo_observability import prune_application_logs
+        await asyncio.to_thread(prune_application_logs)
 
 
 app = FastAPI(
@@ -104,13 +119,16 @@ async def request_security_and_context(request: Request, call_next):
         try:
             from db.repo_observability import record_event
             auth_context = getattr(request.state, "auth", None)
-            record_event(
-                level="ERROR" if caught else "INFO", category="http", event="request_completed",
-                message="Requisição HTTP concluída", request_id=request_id,
-                user_id=getattr(auth_context, "user_id", None), route=request.url.path,
-                method=request.method, status_code=response.status_code if response else 500,
-                duration_ms=duration, exception_class=type(caught).__name__ if caught else None,
-            )
+            status_code = response.status_code if response else 500
+            if status_code != 200:
+                record_event(
+                    level="ERROR" if caught or status_code >= 500 else "WARNING",
+                    category="http", event="request_completed",
+                    message="Requisição HTTP concluída", request_id=request_id,
+                    user_id=getattr(auth_context, "user_id", None), route=request.url.path,
+                    method=request.method, status_code=status_code,
+                    duration_ms=duration, exception_class=type(caught).__name__ if caught else None,
+                )
         finally:
             reset_runtime(runtime_tokens)
             reset_request_context(context_token)

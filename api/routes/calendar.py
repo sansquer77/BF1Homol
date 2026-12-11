@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from api.dependencies import authorize_season_object, get_current_context
 from api.schemas import AdminParticipant, RaceResponse
@@ -67,6 +67,34 @@ def calendar(
 ) -> list[RaceResponse]:
     authorize_season_object(season, context)
     return [RaceResponse.model_validate(item) for item in _cached_calendar(season)]
+
+
+@ttl_cache(ttl=3600, tags=("circuit_assets",))
+def _cached_circuit_track_svg(circuit_id: str) -> str | None:
+    from db.circuitos_utils import get_circuit_track_svg
+
+    return get_circuit_track_svg(circuit_id)
+
+
+@router.get("/circuits/{circuit_id}/track.svg", include_in_schema=True)
+def circuit_track_svg(
+    circuit_id: str,
+    context: AuthenticatedContext = Depends(get_current_context),
+) -> Response:
+    """Serve o vetor já persistido, sem consultar a fonte externa em leitura."""
+    del context
+    svg = _cached_circuit_track_svg(circuit_id)
+    if not svg:
+        raise HTTPException(status_code=404, detail="Desenho do circuito não encontrado.")
+    return Response(
+        content=svg,
+        media_type="image/svg+xml",
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/participants", response_model=list[AdminParticipant])

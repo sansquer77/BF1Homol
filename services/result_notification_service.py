@@ -15,7 +15,7 @@ from services.data_access_provas import get_provas_df, get_resultados_df
 from services.email_service import enviar_email
 from utils.html_utils import escape_html_attr, escape_html_text
 from services.rules_service import get_regras_aplicaveis
-from utils.helpers import get_bf1_logo_data_uri
+from utils.helpers import get_bf1_logo_data_uri, get_track_email_visual
 from utils.logging_utils import redact_identifier
 
 logger = logging.getLogger(__name__)
@@ -137,6 +137,7 @@ def _detalhar_aposta_resultado(
     return {
         "prova_nome": prova_nome,
         "tipo_prova": tipo_prova,
+        "circuit_id": str(prova.get("circuit_id") or "").strip(),
         "linhas": linhas,
         "piloto_11_apostado": piloto_11_apostado,
         "piloto_11_real": piloto_11_real,
@@ -184,6 +185,12 @@ def _menor_pontuacao_descarte(
 def _montar_corpo_email(nome_usuario: str, detalhes: dict, descarte: dict | None) -> str:
     logo_uri = get_bf1_logo_data_uri()
     logo_uri_safe = escape_html_attr(logo_uri)
+    visual = get_track_email_visual(str(detalhes.get("circuit_id") or ""))
+    track_uri = escape_html_attr(visual.get("track_data_uri") or "")
+    track_html = (
+        f'<img class="track-map" src="{track_uri}" alt="Traçado do circuito">'
+        if track_uri else '<span class="track-fallback">🏁</span>'
+    )
     linhas_html = "".join(
         (
             "<tr>"
@@ -224,29 +231,44 @@ def _montar_corpo_email(nome_usuario: str, detalhes: dict, descarte: dict | None
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Resultado da Prova BF1</title>
     <style>
-        body {{ font-family: Arial, sans-serif; background:#f5f5f5; margin:0; padding:0; color:#333; }}
-        .container {{ max-width: 720px; margin: 0 auto; background:#fff; border-radius:8px; overflow:hidden; }}
-        .header {{ text-align:center; padding:20px; border-bottom:1px solid #e0e0e0; }}
-        .logo {{ width:100px; height:auto; }}
+        body {{ font-family:Arial,Helvetica,sans-serif; background:#eef0f4; margin:0; padding:24px 8px; color:#252833; }}
+        .container {{ max-width:680px; margin:0 auto; background:#fff; border-radius:16px; overflow:hidden; box-shadow:0 12px 36px rgba(20,24,35,.12); }}
+        .header {{ background:#0b0e16; padding:22px 28px; }}
+        .logo {{ width:82px; height:auto; }}
+        .hero {{ width:100%; border-collapse:collapse; background:#141925; color:#fff; }}
+        .hero-copy {{ padding:24px 12px 24px 28px; vertical-align:middle; }}
+        .kicker {{ margin:0 0 8px; color:#ff625c; font-size:11px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; }}
+        .race-title {{ margin:0 0 10px; font-size:24px; line-height:1.15; }}
+        .country {{ color:#c6cad5; font-size:13px; }} .flag {{ margin-right:6px; font-size:21px; }}
+        .track-cell {{ width:190px; padding:16px 24px 16px 8px; text-align:center; vertical-align:middle; }}
+        .track-map {{ display:block; width:166px; max-height:132px; object-fit:contain; margin:0 auto; }} .track-fallback {{ font-size:52px; }}
         .content {{ padding:28px; }}
-        h1 {{ font-size:22px; margin:0 0 8px; }}
         h2 {{ font-size:18px; margin:20px 0 10px; }}
-        table {{ border-collapse: collapse; width:100%; margin:16px 0; }}
-        th, td {{ border:1px solid #ddd; padding:10px; text-align:left; font-size:14px; }}
-        th {{ background:#f1f3f5; }}
-        .total {{ font-size:17px; margin-top:16px; }}
-        .notice {{ background:#fff3cd; border-left:4px solid #ffc107; padding:14px; margin:20px 0; }}
-        .footer {{ background:#f5f5f5; padding:18px; text-align:center; font-size:12px; color:#666; }}
+        .result-table {{ border-collapse:collapse; width:100%; margin:16px 0; border:1px solid #e4e6eb; border-radius:12px; overflow:hidden; }}
+        .result-table th,.result-table td {{ border-bottom:1px solid #eceef2; padding:11px 9px; text-align:left; font-size:13px; }}
+        .result-table th {{ background:#f5f6f8; color:#737986; font-size:10px; letter-spacing:.6px; text-transform:uppercase; }}
+        .result-table td:last-child {{ color:#d92727; font-weight:800; }}
+        .eleventh {{ padding:14px 16px; border-radius:10px; background:#f5f6f8; line-height:1.6; }}
+        .total {{ padding:18px; border-radius:12px; background:#eaf8f3; border:1px solid #bfe9da; color:#116149; text-align:center; }}
+        .total strong {{ display:block; font-size:12px; text-transform:uppercase; letter-spacing:.7px; }} .total span {{ display:block; margin-top:5px; font-size:28px; font-weight:800; }}
+        .notice {{ background:#fff7e6; border:1px solid #ffe0a6; border-radius:10px; padding:14px; margin:20px 0; }}
+        .footer {{ background:#0b0e16; padding:20px; text-align:center; font-size:12px; color:#aeb3bf; }}
+        @media only screen and (max-width:560px) {{ body {{ padding:0; }} .container {{ border-radius:0; }} .track-cell {{ width:110px; padding-right:12px; }} .track-map {{ width:104px; }} .content {{ padding:20px; }} .result-table th,.result-table td {{ padding:8px 5px; font-size:11px; }} }}
     </style>
 </head>
 <body>
     <div class="container">
         <div class="header"><img src="{logo_uri_safe}" alt="BF1 Logo" class="logo"></div>
+        <table role="presentation" class="hero"><tr>
+            <td class="hero-copy"><p class="kicker">Resultado publicado · {escape_html_text(detalhes["tipo_prova"])}</p>
+            <h1 class="race-title">{escape_html_text(detalhes["prova_nome"])}</h1>
+            <div class="country"><span class="flag">{escape_html_text(visual.get("flag") or "🏁")}</span>{escape_html_text(visual.get("country") or "Etapa concluída")}</div></td>
+            <td class="track-cell">{track_html}</td>
+        </tr></table>
         <div class="content">
             <p>Olá, {escape_html_text(nome_usuario or "Participante")}!</p>
-            <h1>Resultado cadastrado: {escape_html_text(detalhes["prova_nome"])}</h1>
-            <p>Confira sua pontuação na prova ({escape_html_text(detalhes["tipo_prova"])}).</p>
-            <table>
+            <h2>Como sua aposta pontuou</h2>
+            <table class="result-table">
                 <thead>
                     <tr>
                         <th>Piloto Apostado</th>
@@ -258,10 +280,10 @@ def _montar_corpo_email(nome_usuario: str, detalhes: dict, descarte: dict | None
                 </thead>
                 <tbody>{linhas_html}</tbody>
             </table>
-            <p><strong>11º Apostado:</strong> {escape_html_text(detalhes["piloto_11_apostado"])} | <strong>11º Real:</strong> {escape_html_text(detalhes["piloto_11_real"])} | <strong>Pontos 11º:</strong> {float(detalhes["pontos_11"]):.0f}</p>
+            <p class="eleventh"><strong>Palpite de 11º:</strong> {escape_html_text(detalhes["piloto_11_apostado"])}<br><strong>Resultado real:</strong> {escape_html_text(detalhes["piloto_11_real"])} · {float(detalhes["pontos_11"]):.0f} pontos</p>
             {penalidade_abandono_html}
             {penalidade_auto_html}
-            <p class="total"><strong>Total de Pontos na Prova:</strong> {float(detalhes["total_pontos"]):.2f}</p>
+            <div class="total"><strong>Total de pontos na prova</strong><span>{float(detalhes["total_pontos"]):.2f}</span></div>
             {descarte_html}
         </div>
         <div class="footer">

@@ -118,13 +118,13 @@ def test_sem_ideias_uses_authenticated_user_and_legacy_generator():
     generate.assert_called_once_with(usuario_id=7, prova_id=10, nome_prova="GP Teste", temporada="2026")
 
 
-def test_sem_ideias_rejects_closed_race_without_calling_generator():
+def test_sem_ideias_closed_race_calls_generator_to_audit_attempt():
     snapshot = {"selected_race": {"id": 10, "name": "GP Teste", "type": "Normal", "is_open": False}}
-    with patch("services.race_bets_v4_service.build_race_bet_snapshot", return_value=snapshot), patch("services.bets_write.gerar_aposta_sem_ideias") as generate:
+    with patch("services.race_bets_v4_service.build_race_bet_snapshot", return_value=snapshot), patch("services.bets_write.gerar_aposta_sem_ideias", return_value=(False, "Aposta fora do prazo.", None)) as generate:
         try:
             generate_race_bet("2026", 10, CONTEXT)
-        except AuthorizationDenied as exc:
-            assert "encerrado" in str(exc)
+        except ValueError as exc:
+            assert "fora do prazo" in str(exc)
         else:
             raise AssertionError("Prova encerrada deveria impedir Sem ideias")
-    generate.assert_not_called()
+        generate.assert_called_once()

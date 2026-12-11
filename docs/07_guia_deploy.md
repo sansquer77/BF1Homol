@@ -2,8 +2,8 @@
 tipo: metodologia
 area: bf1
 status: em-revisao
-versao: 5.7
-atualizado: 2026-09-20
+versao: 5.10
+atualizado: 2026-11-08
 relacionados: ["[[04_arquitetura]]", "[[06_modulos_tecnicos]]", "[[specs/migracao-v4-nextjs-fastapi]]"]
 tags: [metodologia, "area/bf1", "status/em-revisao"]
 aliases: ["Guia de Deploy e Operações"]
@@ -12,7 +12,7 @@ aliases: ["Guia de Deploy e Operações"]
 # Guia de Deploy e Operações — BF1 V4
 
 > [!info] Status
-> **em-revisao** · área: `bf1` · atualizado em 2026-09-20 · promoção para produção agendada para 2026-09-20; faltam health checks e observação pós-deploy.
+> **em-revisao** · área: `bf1` · atualizado em 2026-11-08 · promoção para produção agendada para 2026-09-20; faltam health checks e observação pós-deploy.
 
 ## Topologia DigitalOcean
 
@@ -39,12 +39,17 @@ Platform e nunca no YAML ou repositório.
 
 ## Build e inicialização
 
-1. A API instala `requirements-api.txt`, inicia Uvicorn e executa o bootstrap
-   idempotente de schema/Master.
-2. O frontend fixa `pnpm@12.4.2` no `package.json` e no manifesto da App
-   Platform, usa o lockfile congelado, executa o build Next e publica a saída
-   standalone. Não instale pnpm globalmente no build efêmero da DigitalOcean.
-   O comando de runtime executa diretamente o servidor standalone com Node.
+1. A API usa a linha Python 3.14, definida em `.python-version` sem fixar o
+   patch para receber atualizações compatíveis, instala `requirements-api.txt`,
+   inicia Uvicorn e executa o bootstrap idempotente de schema/Master.
+2. O frontend fixa Node.js 22.x em `.nvmrc` e em `engines.node` no
+   `package.json`, além de `pnpm@12.4.2`; o buildpack instala as dependências
+   uma única vez a partir do lockfile e o comando customizado
+   executa `pnpm run build`, cria os diretórios de destino e copia o conteúdo de
+   `public/` e `.next/static/` para a saída standalone. `.next/` é artefato
+   gerado e não deve ser versionado. Não instale pnpm globalmente no build
+   efêmero da DigitalOcean. O comando de runtime executa diretamente o servidor
+   standalone com Node.
 3. Os health checks devem aprovar API e frontend antes de expor a revisão.
 4. Antes do cutover, executar suíte Python, geração/verificação OpenAPI,
    typecheck e build de produção do frontend.
@@ -79,6 +84,11 @@ DigitalOcean. O Master pode exportar logs por endpoint limitado e reautenticado.
 - [ ] Métricas e logs observados após a promoção.
 
 ## Changelog
+
+- `5.11` — 2026-11-08 — Versão da API acompanha atualizações de patch do Python 3.14 por meio de `.python-version`.
+- `5.10` — 2026-11-08 — Faixa Node.js do frontend limitada a 22.x em `package.json` e `.nvmrc`, evitando resolução automática para versões futuras ainda indisponíveis no buildpack.
+- `5.9` — 2026-11-08 — Build frontend deixa de versionar artefatos `.next` e copia os assets para diretórios standalone criados explicitamente.
+- `5.8` — 2026-09-20 — Build customizado reutiliza o pnpm e as dependências provisionadas pelo buildpack.
 
 - `5.7` — 2026-09-20 — Promoção para produção agendada; restores e estratégia de rollback V3.5 confirmados, restando observação pós-deploy.
 - `5.6` — 2026-09-19 — Build limpo local separado dos health checks pós-publicação.

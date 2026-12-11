@@ -42,7 +42,7 @@ const booleanFields: Array<[keyof Rule, string, string]> = [
   ["mesma_equipe", "Permitir dois pilotos da mesma equipe", "Se desativado, cada equipe só pode aparecer uma vez."],
   ["descarte", "Descartar o pior resultado", "Remove a menor pontuação conforme a regra da classificação."],
   ["penalidade_abandono", "Aplicar penalidade por abandono", "Usa o valor configurado no campo de penalidade."],
-  ["regra_sprint", "Usar regra especial em Sprint", "Sprint passa a usar sua tabela e limites próprios da V3.5."],
+  ["regra_sprint", "Usar regra especial em Sprint", "Aplica a tabela de pontuação e os limites configurados para Sprint."],
   ["pontos_dobrada", "Dobrar pontuação em Sprint", "Aplica o multiplicador previsto pela regra vigente."],
 ];
 
@@ -122,7 +122,7 @@ export function RulesAdminView() {
   }
 
   return <div className="admin-catalog-view rules-admin-view">
-    <header className="institutional-hero"><p className="eyebrow">Administração</p><h1>Regras do campeonato.</h1><p>Contrato completo de apostas, pontuação, bônus e penalidades compatível com a V3.5.</p></header>
+    <header className="institutional-hero"><p className="eyebrow">Administração</p><h1>Regras do campeonato.</h1><p>Configure apostas, pontuação, bônus e penalidades do campeonato.</p></header>
     <nav className="admin-tabs" aria-label="Áreas da gestão de regras">
       {([['seasons','Regras por temporada'],['editor','Criar/Editar regras'],['positions','Pontuação por posição']] as [Tab,string][]).map(([key,label]) => <button key={key} className={tab === key ? "admin-tab admin-tab--active" : "admin-tab"} onClick={() => setTab(key)}>{label}</button>)}
     </nav>
@@ -134,7 +134,7 @@ export function RulesAdminView() {
         <div className="rules-season-actions"><label>Temporada<input value={season} pattern="[0-9]{4}" onChange={(event) => setSeason(event.target.value)} /></label><label>Regra<select value={selectedRuleId} onChange={(event) => setSelectedRuleId(event.target.value ? Number(event.target.value) : "")}><option value="">Selecione…</option>{rules.map((rule) => <option key={rule.id} value={rule.id}>{rule.nome_regra}</option>)}</select></label><button className="primary-action" disabled={busy || !selectedRuleId} onClick={assign}>Associar regra</button></div>
         <p className="rules-current">Regra atual de <strong>{season}</strong>: <b>{assignedRule?.nome_regra ?? "nenhuma regra associada"}</b></p>
       </section>
-      <section className="panel admin-form rules-recalculate"><div><p className="eyebrow">Materialização</p><h2>Recalcular pontuação da temporada</h2><p>Reprocessa todas as provas de {season} usando a mesma rotina canônica da V3.5.</p></div><button className="primary-action" disabled={busy} onClick={recalculate}>{busy ? "Processando…" : `Recalcular ${season}`}</button></section>
+      <section className="panel admin-form rules-recalculate"><div><p className="eyebrow">Materialização</p><h2>Recalcular pontuação da temporada</h2><p>Reprocessa todas as provas de {season} usando as regras configuradas.</p></div><button className="primary-action" disabled={busy} onClick={recalculate}>{busy ? "Processando…" : `Recalcular ${season}`}</button></section>
       <RulesTable rules={rules} onEdit={editRule} onClone={clone} onRemove={remove} />
     </> : null}
 

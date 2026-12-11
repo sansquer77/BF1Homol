@@ -1,0 +1,2 @@
+# Manifesto do backend FastAPI V4.
+-r requirements-api.txt

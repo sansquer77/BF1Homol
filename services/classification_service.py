@@ -21,9 +21,6 @@ from utils.dataframe_contracts import APOSTAS_COLUMNS, PROVAS_COLUMNS, RESULTADO
 from utils.ttl_cache import ttl_cache
 
 
-_PNG_COLUMN_WIDTHS = (0.06, 0.34, 0.12, 0.11, 0.11, 0.14, 0.12)
-
-
 def _classification_logo_path() -> Path | None:
     root = Path(__file__).resolve().parents[1]
     for candidate in (root / "BF1 2.0.png", root / "frontend" / "public" / "bf1-icon.png"):
@@ -218,6 +215,7 @@ def _build_history(base: _ClassificationBase) -> list[dict[str, Any]]:
     race_names = {int(row["id"]): str(row.get("nome") or "Prova") for row in race_records}
     race_types = {int(row["id"]): str(row.get("tipo") or "Normal") for row in race_records}
     cumulative = {int(row["id"]): 0.0 for row in participant_records}
+    lowest_points: dict[int, float | None] = {int(row["id"]): None for row in participant_records}
     names = {int(row["id"]): str(row.get("nome") or "Participante") for row in participant_records}
 
     race_history: list[dict[str, Any]] = []
@@ -231,19 +229,28 @@ def _build_history(base: _ClassificationBase) -> list[dict[str, Any]]:
             points = float(pd.to_numeric(own_race["__points"], errors="coerce").fillna(0).sum()) if not own_race.empty else 0.0
             points_by_user[uid] = points
             cumulative[uid] += points
-        ranking = sorted(cumulative, key=lambda uid: (-cumulative[uid], names[uid]))
-        positions = {uid: index for index, uid in enumerate(ranking, start=1)}
-        # spec: classificacao v1.11 — regra 13
-        # O comparativo da etapa é ordenado pelos pontos da prova, do maior para
-        # o menor, enquanto a coluna Pos. mantém a posição acumulada no campeonato.
+            if not own_race.empty:
+                previous_lowest = lowest_points[uid]
+                lowest_points[uid] = points if previous_lowest is None else min(previous_lowest, points)
+        valid_cumulative = {
+            uid: cumulative[uid] - (lowest_points[uid] or 0.0) if base.discard_active else cumulative[uid]
+            for uid in cumulative
+        }
+        championship_ranking = sorted(valid_cumulative, key=lambda uid: (-valid_cumulative[uid], names[uid]))
+        championship_positions = {uid: index for index, uid in enumerate(championship_ranking, start=1)}
+        race_ranking = sorted(points_by_user, key=lambda uid: (-points_by_user[uid], names[uid]))
+        race_positions = {uid: index for index, uid in enumerate(race_ranking, start=1)}
+        # spec: classificacao v1.19 — regra 22
+        # A posição da prova segue a pontuação da etapa; a posição do campeonato
+        # e o acumulado refletem os pontos de prova após o descarte provisório.
         scores = [{
             "participant": names[uid],
             "points": round(points_by_user[uid], 2),
             "maximum_percentage": round(points_by_user[uid] / maximum_points * 100, 2) if maximum_points else 0.0,
-            "cumulative_points": round(cumulative[uid], 2),
-            "position": positions[uid],
-        } for uid in ranking]
-        scores.sort(key=lambda item: (-item["points"], item["participant"]))
+            "cumulative_points": round(valid_cumulative[uid], 2),
+            "race_position": race_positions[uid],
+            "position": championship_positions[uid],
+        } for uid in race_ranking]
         race_history.append({
             "race_id": race_id,
             "race_name": race_names.get(race_id, f"Prova {race_id}"),
@@ -279,20 +286,26 @@ def classification_for_race(snapshot: dict[str, Any], race_id: int) -> dict[str,
     race = next((item for item in snapshot.get("races", []) if int(item.get("race_id", -1)) == int(race_id)), None)
     if race is None:
         raise ValueError("Prova sem classificação disponível.")
+    # spec: classificacao v1.13 — regras 14 e 15
+    # A imagem da prova usa as mesmas colunas do comparativo da etapa e informa
+    # o máximo calculado para o tipo da prova no rodapé.
     entries = [{
+        "race_position": score["race_position"],
         "position": score["position"],
         "participant": score["participant"],
-        "total": score["points"],
-        "champion_bonus": 0.0,
-        "vice_bonus": 0.0,
-        "team_bonus": 0.0,
-        "discard": 0.0,
-        "valid_total": score["points"],
-        "movement": None,
-    # spec: classificacao v1.11 — regra 13
-    # A imagem da prova segue a mesma ordenação decrescente por pontos da etapa.
+        "points": score["points"],
+        "maximum_percentage": score["maximum_percentage"],
+        "cumulative_points": score["cumulative_points"],
+        # spec: classificacao v1.11 — regra 13
+        # A imagem da prova segue a mesma ordenação decrescente por pontos da etapa.
     } for score in sorted(race["scores"], key=lambda item: (-item["points"], item["participant"]))]
-    return {"season": snapshot.get("season"), "title": f'Classificação BF1 · {race["race_name"]}', "entries": entries}
+    return {
+        "season": snapshot.get("season"),
+        "title": f'Classificação BF1 · {race["race_name"]}',
+        "race_type": race.get("race_type", "Normal"),
+        "maximum_points": race.get("maximum_points", 0.0),
+        "entries": entries,
+    }
 
 
 def render_classification_png(snapshot: dict[str, Any]) -> BytesIO:
@@ -300,24 +313,47 @@ def render_classification_png(snapshot: dict[str, Any]) -> BytesIO:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.image as mpimg
+    import matplotlib.patches as mpatches
     import matplotlib.pyplot as plt
 
     entries = snapshot.get("entries") or []
-    columns = ["Pos.", "Participante", "Total", "Bônus", "Descarte", "Total válido", "Mov."]
-    def movement_label(value: int | None) -> str:
-        if value is None:
-            return "Novo"
-        if value > 0:
-            return f"↑ {value}"
-        if value < 0:
-            return f"↓ {abs(value)}"
-        return "—"
-    rows = [[item["position"], item["participant"], _format_points_br(item["total"]), _format_points_br(item["champion_bonus"] + item["vice_bonus"] + item["team_bonus"]), _format_points_br(item["discard"]), _format_points_br(item["valid_total"]), movement_label(item.get("movement"))] for item in entries]
+    # spec: classificacao v1.17 — regras 14, 16 e 21
+    # A imagem de prova reproduz as colunas do comparativo da etapa e renderiza
+    # `% do máximo` como gráfico de barras preenchido.
+    is_race = bool(entries and "race_position" in entries[0])
+    if is_race:
+        columns = ["Pos. prova", "Pos. campeonato", "Participante", "Pontos na prova", "% do máximo", "Acumulado*"]
+        col_widths = (0.09, 0.11, 0.30, 0.16, 0.18, 0.16)
+        rows = [
+            [
+                item["race_position"],
+                item["position"],
+                item["participant"],
+                _format_points_br(item["points"]),
+                "",  # preenchido visualmente pela barra
+                _format_points_br(item["cumulative_points"]),
+            ]
+            for item in entries
+        ]
+    else:
+        columns = ["Pos.", "Participante", "Total", "Bônus", "Descarte", "Total válido", "Diferença", "Mov."]
+        col_widths = (0.06, 0.29, 0.11, 0.10, 0.10, 0.13, 0.10, 0.11)
+        def movement_label(value: int | None) -> str:
+            if value is None:
+                return "Novo"
+            if value > 0:
+                return f"↑ {value}"
+            if value < 0:
+                return f"↓ {abs(value)}"
+            return "—"
+        rows = [[item["position"], item["participant"], _format_points_br(item["total"]), _format_points_br(item["champion_bonus"] + item["vice_bonus"] + item["team_bonus"]), _format_points_br(item["discard"]), _format_points_br(item["valid_total"]), "—" if item["position"] == 1 else _format_points_br(item["difference"]), movement_label(item.get("movement"))] for item in entries]
+
     height = min(20.0, max(4.8, len(rows) * 0.42 + 2.4))
     width = 14.0
     dpi = max(96, min(130, int((6_100_000 / (width * height)) ** 0.5)))
+    bottom_margin = 0.08 if is_race else 0.055
     figure, axis = plt.subplots(figsize=(width, height), dpi=dpi)
-    figure.subplots_adjust(left=0.025, right=0.975, top=0.82, bottom=0.055)
+    figure.subplots_adjust(left=0.025, right=0.975, top=0.82, bottom=bottom_margin)
     axis.axis("off")
     title = snapshot.get("title") or f'Classificação BF1 · {snapshot.get("season", "")}'
     figure.text(0.5, 0.91, title, ha="center", va="center", fontsize=20, fontweight="bold")
@@ -327,14 +363,15 @@ def render_classification_png(snapshot: dict[str, Any]) -> BytesIO:
         logo_axis.imshow(mpimg.imread(logo_path))
         logo_axis.axis("off")
     table = axis.table(
-        cellText=rows or [["—", "Sem dados", "0", "0", "0", "0", "Novo"]],
+        cellText=rows or [["—", "Sem dados", "0", "0", "0", "0", "—", "Novo"]],
         colLabels=columns,
-        colWidths=_PNG_COLUMN_WIDTHS,
+        colWidths=col_widths,
         bbox=(0, 0, 1, 1),
         cellLoc="center",
     )
     table.auto_set_font_size(False)
     table.set_fontsize(10)
+    participant_column = 2 if is_race else 1
     for (row, column), cell in table.get_celld().items():
         cell.set_edgecolor("#333842")
         if row == 0:
@@ -342,9 +379,77 @@ def render_classification_png(snapshot: dict[str, Any]) -> BytesIO:
             cell.set_text_props(color="white", fontweight="bold")
         elif row % 2 == 0:
             cell.set_facecolor("#ECEEF2")
-        if row > 0 and column == 1:
+        if row > 0 and column == participant_column:
             cell.set_text_props(ha="left")
             cell.PAD = 0.035
+
+    if is_race:
+        percentage_column = columns.index("% do máximo")
+        # Garante que as posições das células estejam calculadas.
+        figure.canvas.draw()
+        renderer = figure.canvas.get_renderer()
+        max_percent = max((item["maximum_percentage"] for item in entries), default=0.0)
+        for row_index, item in enumerate(entries, start=1):
+            cell = table[(row_index, percentage_column)]
+            extent = cell.get_window_extent(renderer)
+            x0, y0 = figure.transFigure.inverted().transform((extent.x0, extent.y0))
+            x1, y1 = figure.transFigure.inverted().transform((extent.x1, extent.y1))
+            cell_width = x1 - x0
+            cell_height = y1 - y0
+            padding_x = cell_width * 0.06
+            padding_y = cell_height * 0.18
+            bar_max_width = cell_width - padding_x * 2
+            bar_height = cell_height - padding_y * 2
+            ratio = min(1.0, item["maximum_percentage"] / 100.0) if max_percent else 0.0
+            bar_width = bar_max_width * ratio
+            # Fundo sutil para a área da barra.
+            figure.patches.append(mpatches.FancyBboxPatch(
+                (x0 + padding_x, y0 + padding_y),
+                bar_max_width, bar_height,
+                boxstyle="round,pad=0,rounding_size=0.003",
+                facecolor="#ECEEF2",
+                edgecolor="none",
+                transform=figure.transFigure,
+                zorder=3,
+            ))
+            if bar_width > 0:
+                figure.patches.append(mpatches.FancyBboxPatch(
+                    (x0 + padding_x, y0 + padding_y),
+                    bar_width, bar_height,
+                    boxstyle="round,pad=0,rounding_size=0.003",
+                    facecolor="#E10600",
+                    edgecolor="none",
+                    transform=figure.transFigure,
+                    zorder=4,
+                ))
+            figure.text(
+                x0 + padding_x + bar_max_width - 0.005,
+                y0 + cell_height / 2,
+                f"{item['maximum_percentage']:.1f}%",
+                ha="right", va="center",
+                fontsize=9, fontweight="bold", color="#15181d",
+                transform=figure.transFigure,
+                zorder=5,
+            )
+        # spec: classificacao v1.13 — regra 15
+        # Rodapé informa o máximo da etapa conforme o tipo de prova.
+        race_type = snapshot.get("race_type", "Normal")
+        maximum_points = snapshot.get("maximum_points", 0.0)
+        figure.text(
+            0.975, 0.02,
+            f"Máximo da etapa ({race_type}): {_format_points_br(maximum_points)} pontos",
+            ha="right", va="center",
+            fontsize=10, color="#5A6474",
+            transform=figure.transFigure,
+        )
+        figure.text(
+            0.025, 0.02,
+            "* O acumulado já considera os descartes aplicáveis até a etapa.",
+            ha="left", va="center",
+            fontsize=10, color="#5A6474",
+            transform=figure.transFigure,
+        )
+
     buffer = BytesIO()
     try:
         figure.savefig(buffer, format="png", bbox_inches="tight", facecolor="white")

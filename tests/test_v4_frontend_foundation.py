@@ -6,6 +6,10 @@ ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
 
 
+def test_api_python_version_tracks_patch_updates_within_314():
+    assert (ROOT / ".python-version").read_text(encoding="utf-8").strip() == "3.14"
+
+
 def compact_source(path: Path) -> str:
     return "".join(path.read_text(encoding="utf-8").split())
 
@@ -16,11 +20,23 @@ def test_frontend_uses_next_app_router_typescript_and_standalone_output():
 
     assert package["dependencies"]["next"]
     assert package["dependencies"]["react"]
+    assert package["engines"]["node"] == "22.x"
+    assert (FRONTEND / ".nvmrc").read_text(encoding="utf-8").strip() == "22"
     assert package["scripts"]["typecheck"] == "tsc --noEmit"
     assert (FRONTEND / "src/app/layout.tsx").is_file()
     assert (FRONTEND / "src/app/page.tsx").is_file()
     assert (FRONTEND / "src/app/login/page.tsx").is_file()
     assert 'output: "standalone"' in config
+
+
+def test_digitalocean_build_ignores_generated_next_output_and_copies_standalone_assets():
+    manifest = (ROOT / "bf1-v4.yaml").read_text(encoding="utf-8")
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+
+    assert "frontend/.next/" in gitignore
+    assert "mkdir -p .next/standalone/public .next/standalone/.next/static" in manifest
+    assert "cp -R public/. .next/standalone/public/" in manifest
+    assert "cp -R .next/static/. .next/standalone/.next/static/" in manifest
 
 
 def test_apexcharts_is_shared_responsive_and_has_text_alternative():
@@ -34,6 +50,13 @@ def test_apexcharts_is_shared_responsive_and_has_text_alternative():
     assert 'role="img"' in chart
     assert "Ver dados do gráfico em tabela" in chart
     assert "<caption" in chart
+
+
+def test_classification_position_chart_ranks_discard_adjusted_cumulative_points():
+    view = compact_source(FRONTEND / "src/components/classification-view.tsx")
+
+    assert "b.cumulative_points-a.cumulative_points" in view
+    assert "positionsByRace.get(race.race_id)?.get(participant)" in view
 
 
 def test_mobile_first_contract_has_360px_without_page_overflow():
@@ -204,6 +227,48 @@ def test_telemetry_has_no_demonstrative_data_and_uses_authenticated_api():
     assert "/api/v1/telemetry" in openapi["paths"]
 
 
+def test_telemetry_circuit_showcase_animates_track_and_exposes_summary_fallback():
+    dashboard = (FRONTEND / "src/components/dashboard-overview.tsx").read_text(encoding="utf-8")
+    showcase = (FRONTEND / "src/components/animated-circuit-showcase.tsx").read_text(encoding="utf-8")
+    facts = (FRONTEND / "src/lib/circuit-facts.ts").read_text(encoding="utf-8")
+    css = (FRONTEND / "src/app/globals.css").read_text(encoding="utf-8")
+    spec = (ROOT / "docs/specs/telemetria-v4.md").read_text(encoding="utf-8")
+
+    assert "AnimatedCircuitShowcase" in dashboard
+    assert "fetch(source" in showcase
+    assert "pathLength=\"1\"" in showcase
+    assert "circuit-map__track" in showcase
+    assert "Resumo do circuito" in showcase
+    assert "Resumo da próxima prova" in showcase
+    assert "circuitFacts" in showcase
+    assert "circuit_facts" in dashboard
+    assert "last_winner" in showcase
+    assert "circuitFacts?.last_fastest_lap" in showcase
+    assert "last_fastest_lap_year" in showcase
+    assert "Volta mais rápida de" in showcase
+    assert "facts.fastestLap" not in showcase
+    assert "fastestLap" not in facts
+    assert "Último vencedor" in showcase
+    assert "JOLPICA_BASE_URL" in (ROOT / "services/circuit_winner_service.py").read_text(encoding="utf-8")
+    assert 'stroke="currentColor"' in showcase
+    assert "circuit-map__marker" in showcase
+    assert 'stroke="#fff"' in showcase
+    assert "grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)" in css
+    assert "width: 100%; height: 100%; min-height: 0" in css
+    assert "viewBox={track.viewBox}" in showcase
+    assert 'strokeWidth="5.5"' in showcase
+    assert 'strokeWidth="8"' in showcase
+    assert "circuit-map__base" not in showcase
+    assert ".circuit-showcase__frame--track { display: none; }" in css
+    assert "marcador branco percorre o traçado continuamente" in spec
+    assert "prefers-reduced-motion: reduce" in showcase
+    assert "CIRCUIT_FACTS" in facts
+    assert "circuit-flow" in css
+    assert "prefers-reduced-motion" in css
+    assert "Dada próxima prova com circuito e vetor disponíveis" in spec
+    assert "não mostra valores demonstrativos" in spec
+
+
 def test_telemetry_closes_v35_participant_panel_tabs():
     dashboard = (FRONTEND / "src/components/dashboard-overview.tsx").read_text(encoding="utf-8")
     tabs = (FRONTEND / "src/components/participant-tabs.tsx").read_text(encoding="utf-8")
@@ -246,6 +311,12 @@ def test_v4_has_explicit_team_management_and_processed_results_journey():
     assert '"teams", "Equipes"' in catalog
     assert '"/api/v1/admin/teams"' in catalog
     assert "primary_color" in catalog and "secondary_color" in catalog
+    assert "function TeamColorField" in catalog
+    assert 'className="team-color-picker"' in catalog
+    assert 'className="team-color-code"' in catalog
+    assert "team-color-current" in catalog
+    assert "value={value(\"primary_color\")" in catalog
+    assert "disabled={!value(\"secondary_color\")}" in catalog
     assert '"/api/v1/admin/results?season="' not in results  # template literal keeps the selected season explicit
     assert "/api/v1/admin/results?season=${season}" in results
     assert "Salvar e processar resultado" in results
@@ -344,6 +415,7 @@ def test_phase6_championship_preserves_deadline_and_role_boundaries():
 
 def test_race_bet_form_and_collapsible_navigation_are_connected():
     form = (FRONTEND / "src/components/race-bet-form.tsx").read_text(encoding="utf-8")
+    css = (FRONTEND / "src/app/globals.css").read_text(encoding="utf-8")
     shell = (FRONTEND / "src/components/app-shell.tsx").read_text(encoding="utf-8")
     openapi = json.loads((ROOT / "api/openapi-v1.json").read_text(encoding="utf-8"))
     assert "/api/v1/race-bets" in form
@@ -356,7 +428,13 @@ def test_race_bet_form_and_collapsible_navigation_are_connected():
     assert "O piloto do 11º não pode estar entre os apostados." in form
     assert "resolveDriverName" in form
     assert "Digite o nome ou sobrenome" in form
-    assert 'list={`bet-driver-options-${index}`}' in form
+    assert "function DriverSelector" in form
+    assert 'aria-expanded={isOpen}' in form
+    assert 'role="listbox"' in form
+    assert "Pilotos disponíveis" in form
+    assert '{ driver: "", chips: 1 }' in form
+    assert ".driver-selector__options" in css
+    assert "background: #1e232b" in css
     assert 'data.drivers.filter((item) => !otherDrivers.has(item.name))' in form
     assert 'data?.drivers.filter((driver) => !used.has(driver.name))' in form
     assert "teamsValid" in form

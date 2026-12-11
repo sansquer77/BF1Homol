@@ -26,7 +26,8 @@ from services.bets_ai import (
 )
 from services.bets_rules import ajustar_aposta_para_regras
 from services.bets_rules import _aposta_valida_regras, pode_fazer_aposta
-from services.email_service import enviar_email, gerar_analise_aposta_com_probabilidade
+from services.email_service import enviar_email, gerar_comentario_aposta
+from services.classification_service import calculate_max_race_points
 from utils.performance import measured
 from services.access_control import authorize_context, require_operation, resolve_authenticated_context
 from utils.html_utils import escape_html_attr, escape_html_text
@@ -34,7 +35,7 @@ from services.rules_service import get_regras_aplicaveis
 from utils.datetime_utils import now_sao_paulo
 from utils.input_models import BetSubmissionInput, ValidationError
 from utils.logging_utils import redact_identifier
-from utils.helpers import get_bf1_logo_data_uri
+from utils.helpers import get_bf1_logo_data_uri, get_track_email_visual
 from utils.request_utils import get_client_ip
 from utils.cache_utils import clear_data_cache
 
@@ -166,7 +167,6 @@ def _estimar_pontos_aposta_ergast(
     w_qg, w_rp5, w_hc = (w_qg / soma_w, w_rp5 / soma_w, w_hc / soma_w)
 
     dnf_mu_penalty = float(regras.get("dnf_mu_penalty", 1.8 if is_sprint else 2.5))
-    dnf_points_penalty_scale = float(regras.get("dnf_points_penalty_scale", 0.75))
 
     pos_por_nome: dict[str, int] = {}
     for row in tp if isinstance(tp, list) else []:
@@ -311,7 +311,7 @@ def _estimar_pontos_aposta_ergast(
     pilotos_top = pilotos_validos[:n_pos]
     probs_top = prob_por_piloto[:n_pos]
     dnf_rate_top = dnf_rate_por_piloto[:n_pos]
-    fator_dnf_top = [1.0 - _clamp(float(r) * dnf_points_penalty_scale, 0.0, 0.90) for r in dnf_rate_top]
+    fator_dnf_top = [1.0 - _clamp(float(r), 0.0, 0.90) for r in dnf_rate_top]
     m = len(pilotos_top)
 
     dp: dict[tuple[int, int], tuple[float, list[int]]] = {(0, 0): (0.0, [])}
@@ -325,9 +325,10 @@ def _estimar_pontos_aposta_ergast(
                 if mask & bit:
                     continue
                 p = probs_top[i][pos0]
-                ficha_i = float(pilotos_top[i][1])
                 fator_dnf = float(fator_dnf_top[i]) if i < len(fator_dnf_top) else 1.0
-                ganho = p * float(pontos_lista[pos0]) * ficha_i * fator_dnf
+                # A posição é atribuída pela maior compatibilidade estatística,
+                # sem deixar a quantidade de fichas distorcer o grid projetado.
+                ganho = p * fator_dnf
                 chave = (i + 1, mask | bit)
                 atual = novo_dp.get(chave)
                 candidato = (score + ganho, escolha + [pos0 + 1])
@@ -351,22 +352,25 @@ def _estimar_pontos_aposta_ergast(
             melhor_escolha.append(pos_sel)
             usadas.add(pos_sel)
 
-    pontos_estimados = 0.0
+    pontos_posicoes_estimados = 0.0
     detalhes_linhas: list[str] = []
     probs_media_simples: list[float] = []
     probs_ponderadas_por_ficha: list[tuple[float, int]] = []
     telemetria_posicoes: list[dict] = []
     for idx, ((piloto, ficha_i), pos_sel, row) in enumerate(zip(pilotos_top, melhor_escolha, probs_top)):
-        prob_sel = max(0.001, min(0.999, float(row[pos_sel - 1])))
         dnf_rate = float(dnf_rate_top[idx]) if idx < len(dnf_rate_top) else 0.0
         fator_dnf = float(fator_dnf_top[idx]) if idx < len(fator_dnf_top) else 1.0
+        prob_sel = max(0.001, min(0.999, float(row[pos_sel - 1]) * fator_dnf))
         pontos_base = float(pontos_lista[pos_sel - 1]) * float(ficha_i)
-        pontos_esperados = pontos_base * fator_dnf
-        pontos_estimados += pontos_esperados
+        # spec: apostas-de-prova v1.9 — a estimativa representa o grid projetado.
+        # A probabilidade qualifica a confiança em separado e não reduz novamente
+        # os pontos da posição exclusiva atribuída.
+        pontos_projetados = pontos_base
+        pontos_posicoes_estimados += pontos_projetados
         probs_media_simples.append(prob_sel)
         probs_ponderadas_por_ficha.append((prob_sel, int(ficha_i)))
         detalhes_linhas.append(
-            f"{piloto}: ficha={ficha_i}, pos~{pos_sel}, p={prob_sel:.3f}, dnf={dnf_rate:.2f}, fator_dnf={fator_dnf:.2f}"
+            f"{piloto}: ficha={ficha_i}, pos~{pos_sel}, p={prob_sel:.3f}, dnf={dnf_rate:.2f}, pontos={pontos_projetados:.1f}"
         )
         telemetria_posicoes.append(
             {
@@ -376,7 +380,7 @@ def _estimar_pontos_aposta_ergast(
                 "prob_posicao": round(prob_sel, 4),
                 "fator_dnf": round(fator_dnf, 4),
                 "pontos_base": round(pontos_base, 3),
-                "pontos_esperados": round(pontos_esperados, 3),
+                "pontos_projetados": round(pontos_projetados, 3),
             }
         )
 
@@ -442,6 +446,20 @@ def _estimar_pontos_aposta_ergast(
 
     bonus_11_estimado = bonus_11 * chance_11
 
+    penalidade_abandono_estimada = 0.0
+    if regras.get("penalidade_abandono"):
+        pontos_penalidade = max(0.0, float(regras.get("pontos_penalidade", 0) or 0))
+        penalidade_abandono_estimada = sum(dnf_rate_top[:m]) * pontos_penalidade
+
+    # A projeção principal usa somente o grid exclusivo. Bônus do 11º e risco
+    # de abandono permanecem indicadores separados, pois são eventos incertos.
+    pontos_estimados = pontos_posicoes_estimados
+    if is_sprint and regras.get("pontos_dobrada"):
+        pontos_estimados *= 2.0
+    teto_pontos = calculate_max_race_points(regras, tipo_prova)
+    if teto_pontos > 0:
+        pontos_estimados = min(pontos_estimados, teto_pontos)
+
     if pilotos_top:
         n_com_sinal = 0
         for piloto, _ in pilotos_top:
@@ -458,15 +476,6 @@ def _estimar_pontos_aposta_ergast(
     else:
         cob_sinal = 0.0
 
-    soma_fichas = float(sum(f for _, f in pilotos_top)) if pilotos_top else 0.0
-    fichas_em_top5 = 0.0
-    if soma_fichas > 0:
-        for piloto, ficha_i in pilotos_top:
-            nome_key = _norm_nome_piloto(piloto)
-            if int(pos_por_nome.get(nome_key, 99)) <= 5:
-                fichas_em_top5 += float(ficha_i)
-    conc_fichas = (fichas_em_top5 / soma_fichas) if soma_fichas > 0 else 0.0
-
     prob_media = (sum(probs_media_simples) / len(probs_media_simples)) if probs_media_simples else 0.0
     soma_fichas_prob = float(sum(f for _, f in probs_ponderadas_por_ficha)) if probs_ponderadas_por_ficha else 0.0
     prob_media_ponderada = (
@@ -475,21 +484,9 @@ def _estimar_pontos_aposta_ergast(
         else prob_media
     )
 
-    if len(probs_media_simples) > 1:
-        media_prob = prob_media
-        std_prob = math.sqrt(sum((p - media_prob) ** 2 for p in probs_media_simples) / len(probs_media_simples))
-        consistencia_prob = 1.0 - _clamp(std_prob / 0.25, 0.0, 1.0)
-    else:
-        consistencia_prob = 0.5
-
-    conc_score = 1.0 - _clamp(abs(conc_fichas - 0.55) / 0.55, 0.0, 1.0)
-
-    indice = (
-        (0.45 * prob_media_ponderada)
-        + (0.30 * cob_sinal)
-        + (0.15 * consistencia_prob)
-        + (0.10 * conc_score)
-    )
+    # Percentual interpretável: chance média, ponderada pelas fichas, das
+    # posições exclusivas atribuídas. Cobertura de dados é telemetria, não probabilidade.
+    indice = prob_media_ponderada
     probabilidade_combinada = int(round(_clamp(indice, 0.0, 1.0) * 100.0))
 
     if _telemetria_estimativa_ativa(regras):
@@ -506,7 +503,6 @@ def _estimar_pontos_aposta_ergast(
             },
             "penalidades": {
                 "dnf_mu_penalty": round(float(dnf_mu_penalty), 4),
-                "dnf_points_penalty_scale": round(float(dnf_points_penalty_scale), 4),
             },
             "componentes_pilotos": telemetria_componentes_por_piloto,
             "escolha_posicoes": telemetria_posicoes,
@@ -522,24 +518,28 @@ def _estimar_pontos_aposta_ergast(
                 "prob_media": round(float(prob_media), 4),
                 "prob_media_ponderada": round(float(prob_media_ponderada), 4),
                 "cob_sinal": round(float(cob_sinal), 4),
-                "consistencia_prob": round(float(consistencia_prob), 4),
-                "conc_score": round(float(conc_score), 4),
                 "indice": round(float(indice), 4),
                 "probabilidade_combinada": int(probabilidade_combinada),
             },
             "resultado": {
                 "pontos_estimados": round(float(pontos_estimados), 3),
                 "bonus_11_estimado": round(float(bonus_11_estimado), 3),
+                "penalidade_abandono_estimada": round(float(penalidade_abandono_estimada), 3),
+                "teto_pontos": round(float(teto_pontos), 3),
             },
         }
         logger.info("TELEMETRIA_ESTIMATIVA %s", json.dumps(payload, sort_keys=True))
 
     return {
         "pontos_estimados": round(pontos_estimados, 1),
+        "pontos_posicoes_projetados": round(pontos_posicoes_estimados, 1),
         "bonus_11_estimado": round(bonus_11_estimado, 1),
+        "penalidade_abandono_estimada": round(penalidade_abandono_estimada, 1),
+        "teto_pontos": round(teto_pontos, 1),
+        "posicoes_estimadas": [int(value) for value in melhor_escolha],
         "chance_11": int(round(chance_11 * 100)),
         "probabilidade_combinada": max(0, min(100, probabilidade_combinada)),
-        "criterios": "Ergast(quali+forma+circuito+dnf+11o) + regras da prova",
+        "criterios": "Ergast(quali+forma+circuito+dnf+11o) + atribuição exclusiva + regras da prova",
         "detalhes": " | ".join(detalhes_linhas[:5]),
     }
 
@@ -588,6 +588,24 @@ def _gerar_copy_email_aposta(
                 fecho_base = "A leitura indica risco alto, mas é exatamente daí que saem as histórias boas do bolão."
 
     return abertura, fecho_base
+
+
+def _render_email_aposta_rows(
+    pilotos: list[str], fichas: list[int], posicoes_estimadas: list[int]
+) -> str:
+    rows: list[str] = []
+    for index, (piloto, ficha) in enumerate(zip(pilotos, fichas), start=1):
+        posicao = posicoes_estimadas[index - 1] if index <= len(posicoes_estimadas) else None
+        posicao_html = f"P{int(posicao)}" if posicao is not None else "—"
+        rows.append(
+            '<tr>'
+            f'<td class="driver-index">{index:02d}</td>'
+            f'<td class="driver-name">{escape_html_text(piloto)}</td>'
+            f'<td class="driver-chips">{int(ficha)} ficha{"s" if int(ficha) != 1 else ""}</td>'
+            f'<td class="driver-projection">{posicao_html}</td>'
+            '</tr>'
+        )
+    return "".join(rows)
 
 
 def gerar_aposta_aleatoria_com_regras(pilotos_df, regras: dict):
@@ -678,6 +696,7 @@ def salvar_aposta(
     show_errors=True,
     permitir_salvar_tardia: bool = False,
     error_reporter: Optional[Callable[[str], None]] = None,
+    origem_aposta: str = "manual",
 ):
     def _report_error(message: str) -> None:
         if show_errors and error_reporter is not None:
@@ -718,11 +737,14 @@ def salvar_aposta(
         _report_error("Prova não encontrada ou horário/nome/data não cadastrados.")
         return False
 
+    circuit_id_email = ""
     try:
         prov_df = get_provas_df(temporada)
         tipo_col = None
         if not prov_df.empty:
             row = prov_df[prov_df["id"] == prova_id]
+            if not row.empty and "circuit_id" in row.columns and pd.notna(row.iloc[0]["circuit_id"]):
+                circuit_id_email = str(row.iloc[0]["circuit_id"]).strip()
             if not row.empty and "tipo" in row.columns and pd.notna(row.iloc[0]["tipo"]):
                 tipo_col = str(row.iloc[0]["tipo"]).strip()
         tipo_prova_regra = "Sprint" if (tipo_col and tipo_col.lower() == "sprint") or ("sprint" in str(nome_prova_bd).lower()) else "Normal"
@@ -809,6 +831,13 @@ def salvar_aposta(
                         ),
                     )
             else:
+                registrar_log_aposta(
+                    usuario_id=usuario_id, prova_id=prova_id, apostador=usuario["nome"],
+                    pilotos=dados_pilotos, aposta=dados_fichas, nome_prova=nome_prova_bd,
+                    piloto_11=piloto_11, tipo_aposta=1, automatica=automatica,
+                    horario=agora_sp, ip_address=ip_apostador, temporada=temporada,
+                    status="Não Registrada", origem_aposta=origem_aposta,
+                )
                 _report_error("Aposta fora do horário limite.")
                 return False
 
@@ -827,32 +856,39 @@ def salvar_aposta(
     <title>Confirmação de Aposta BF1</title>
     <style>
         body {{
-            font-family: Arial, sans-serif;
-            background-color: #f5f5f5;
+            font-family: Arial, Helvetica, sans-serif;
+            background-color: #eef0f4;
             margin: 0;
-            padding: 0;
+            padding: 24px 8px;
         }}
         .container {{
-            max-width: 600px;
+            max-width: 640px;
             margin: 0 auto;
             background-color: #ffffff;
-            border-radius: 8px;
+            border-radius: 16px;
             overflow: hidden;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            box-shadow: 0 12px 36px rgba(20,24,35,0.12);
         }}
         .header {{
-            background-color: #ffffff;
-            text-align: center;
-            padding: 20px;
-            border-bottom: 1px solid #e0e0e0;
+            background-color: #0b0e16;
+            padding: 24px 28px;
         }}
         .logo {{
-            width: 100px;
+            width: 82px;
             height: auto;
             margin: 0;
         }}
+        .race-hero {{ width: 100%; border-collapse: collapse; background: #141925; color: #ffffff; }}
+        .race-hero-copy {{ padding: 24px 12px 24px 28px; vertical-align: middle; }}
+        .race-kicker {{ margin: 0 0 8px; color: #ff625c; font-size: 11px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; }}
+        .race-title {{ margin: 0 0 10px; color: #ffffff; font-size: 24px; line-height: 1.15; }}
+        .race-country {{ color: #c6cad5; font-size: 13px; }}
+        .race-flag {{ margin-right: 6px; font-size: 21px; vertical-align: middle; }}
+        .track-cell {{ width: 190px; padding: 16px 24px 16px 8px; text-align: center; vertical-align: middle; }}
+        .track-map {{ display: block; width: 166px; max-height: 132px; object-fit: contain; margin: 0 auto; }}
+        .track-fallback {{ font-size: 52px; }}
         .content {{
-            padding: 30px;
+            padding: 28px;
             color: #333333;
         }}
         .greeting {{
@@ -966,10 +1002,11 @@ def salvar_aposta(
                 bonus_11_estimado = estimativa_email.get("bonus_11_estimado")
                 chance_11 = estimativa_email.get("chance_11")
                 probabilidade_combinada = estimativa_email.get("probabilidade_combinada")
+                posicoes_estimadas = [int(value) for value in estimativa_email.get("posicoes_estimadas", [])]
                 criterios_estimativa = str(estimativa_email.get("criterios", "Ergast + regras da prova"))
                 detalhes_estimativa = str(estimativa_email.get("detalhes", "")).strip()
 
-                analise = gerar_analise_aposta_com_probabilidade(
+                analise = gerar_comentario_aposta(
                     nome_usuario=usuario.get("nome", ""),
                     contexto_aposta=f"Prova {nome_prova_bd}",
                     detalhes_aposta=(
@@ -983,25 +1020,12 @@ def salvar_aposta(
                     ),
                 )
                 comentario = str(analise.get("comentario", "")).strip()
-                probabilidade = analise.get("probabilidade")
-
-                if probabilidade_combinada is not None:
-                    probabilidade = probabilidade_combinada
+                probabilidade = probabilidade_combinada
 
                 try:
                     prob_i = int(float(probabilidade)) if probabilidade is not None else None
                 except Exception:
                     prob_i = None
-                try:
-                    pontos_i = float(pontos_estimados) if pontos_estimados is not None else None
-                except Exception:
-                    pontos_i = None
-                if pontos_i is not None:
-                    cap_por_pontos = int(max(10, min(95, round(pontos_i * 1.6))))
-                    if prob_i is None:
-                        prob_i = cap_por_pontos
-                    else:
-                        prob_i = min(prob_i, cap_por_pontos)
                 if prob_i is not None:
                     probabilidade = max(0, min(100, prob_i))
 
@@ -1015,15 +1039,35 @@ def salvar_aposta(
                     probabilidade=probabilidade,
                 )
 
-                previsao_html = ""
+                comentario_html = ""
                 if comentario:
-                    previsao_html += "<p>" + "<br>".join(escape_html_text(comentario).splitlines()) + "</p>"
+                    comentario_html = "<p>" + "<br>".join(escape_html_text(comentario).splitlines()) + "</p>"
+                metricas: list[tuple[str, str]] = []
                 if pontos_estimados is not None:
-                    previsao_html += f"<p><b>Estimativa de pontos:</b> {float(pontos_estimados):.1f}</p>"
+                    metricas.append(("Pontos projetados", f"{float(pontos_estimados):.1f}"))
                 if chance_11 is not None:
-                    previsao_html += f"<p><b>Probabilidade de acerto do 11º colocado:</b> {int(chance_11)}%</p>"
+                    metricas.append(("Chance do 11º", f"{int(chance_11)}%"))
                 if probabilidade is not None:
-                    previsao_html += f"<p><b>Probabilidade estimada de acerto:</b> {int(probabilidade)}%</p>"
+                    metricas.append(("Confiança média", f"{int(probabilidade)}%"))
+                metricas_html = "".join(
+                    f'<td class="metric-card"><span>{escape_html_text(label)}</span><strong>{escape_html_text(value)}</strong></td>'
+                    for label, value in metricas
+                )
+                previsao_html = comentario_html
+                if metricas_html:
+                    previsao_html += f'<table role="presentation" class="metrics-table"><tr>{metricas_html}</tr></table>'
+
+                circuit_id_visual = circuit_id_email or str(contexto_ergast_email.get("circuit_id") or "")
+                visual_prova = get_track_email_visual(circuit_id_visual)
+                flag_pais = escape_html_text(visual_prova.get("flag") or "🏁")
+                nome_pais = escape_html_text(visual_prova.get("country") or "Circuito da etapa")
+                track_uri = escape_html_attr(visual_prova.get("track_data_uri") or "")
+                track_html = (
+                    f'<img class="track-map" src="{track_uri}" alt="Traçado do circuito">'
+                    if track_uri
+                    else '<span class="track-fallback">🏁</span>'
+                )
+                aposta_rows_html = _render_email_aposta_rows(pilotos, fichas, posicoes_estimadas)
 
                 corpo_email = f"""
 <!DOCTYPE html>
@@ -1034,32 +1078,39 @@ def salvar_aposta(
     <title>Confirmação de Aposta BF1</title>
     <style>
         body {{
-            font-family: Arial, sans-serif;
-            background-color: #f5f5f5;
+            font-family: Arial, Helvetica, sans-serif;
+            background-color: #eef0f4;
             margin: 0;
-            padding: 0;
+            padding: 24px 8px;
         }}
         .container {{
-            max-width: 600px;
+            max-width: 640px;
             margin: 0 auto;
             background-color: #ffffff;
-            border-radius: 8px;
+            border-radius: 16px;
             overflow: hidden;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            box-shadow: 0 12px 36px rgba(20,24,35,0.12);
         }}
         .header {{
-            background-color: #ffffff;
-            text-align: center;
-            padding: 20px;
-            border-bottom: 1px solid #e0e0e0;
+            background-color: #0b0e16;
+            padding: 22px 28px;
         }}
         .logo {{
-            width: 100px;
+            width: 82px;
             height: auto;
             margin: 0;
         }}
+        .race-hero {{ width: 100%; border-collapse: collapse; background: #141925; color: #ffffff; }}
+        .race-hero-copy {{ padding: 24px 12px 24px 28px; vertical-align: middle; }}
+        .race-kicker {{ margin: 0 0 8px; color: #ff625c; font-size: 11px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; }}
+        .race-title {{ margin: 0 0 10px; color: #ffffff; font-size: 24px; line-height: 1.15; }}
+        .race-country {{ color: #c6cad5; font-size: 13px; }}
+        .race-flag {{ margin-right: 6px; font-size: 21px; vertical-align: middle; }}
+        .track-cell {{ width: 190px; padding: 16px 24px 16px 8px; text-align: center; vertical-align: middle; }}
+        .track-map {{ display: block; width: 166px; max-height: 132px; object-fit: contain; margin: 0 auto; }}
+        .track-fallback {{ font-size: 52px; }}
         .content {{
-            padding: 30px;
+            padding: 28px;
             color: #333333;
         }}
         .greeting {{
@@ -1067,51 +1118,52 @@ def salvar_aposta(
             margin-bottom: 20px;
         }}
         .success-message {{
-            background-color: #e8f5e9;
-            border-left: 4px solid #4caf50;
-            padding: 15px;
-            margin: 20px 0;
-            border-radius: 4px;
+            background-color: #eaf8f3;
+            border: 1px solid #bfe9da;
+            padding: 14px 16px;
+            margin: 16px 0 22px;
+            border-radius: 10px;
+            color: #116149;
         }}
         .details-box {{
-            background-color: #f9f9f9;
-            border: 1px solid #e0e0e0;
-            border-radius: 4px;
-            padding: 20px;
+            background-color: #ffffff;
+            border: 1px solid #e4e6eb;
+            border-radius: 12px;
+            padding: 0;
             margin: 20px 0;
+            overflow: hidden;
         }}
         .details-box h3 {{
-            margin-top: 0;
-            color: #d32f2f;
+            margin: 0;
+            padding: 16px 18px;
+            color: #151822;
+            font-size: 15px;
+            border-bottom: 1px solid #e4e6eb;
         }}
-        .detail-row {{
-            display: flex;
-            justify-content: space-between;
-            padding: 8px 0;
-            border-bottom: 1px solid #f0f0f0;
-        }}
-        .detail-row:last-child {{
-            border-bottom: none;
-        }}
-        .detail-label {{
-            font-weight: bold;
-            color: #555;
-        }}
-        .detail-value {{
-            color: #333;
-            text-align: right;
-        }}
+        .drivers-table {{ width: 100%; border-collapse: collapse; }}
+        .drivers-table th {{ padding: 9px 10px; background: #f5f6f8; color: #7a7f8c; font-size: 10px; letter-spacing: .7px; text-align: left; text-transform: uppercase; }}
+        .drivers-table td {{ padding: 11px 10px; border-top: 1px solid #eceef2; font-size: 13px; }}
+        .driver-index {{ width: 34px; color: #9a9eaa; font-weight: 800; }}
+        .driver-name {{ color: #171a23; font-weight: 700; }}
+        .driver-chips {{ color: #555b68; white-space: nowrap; }}
+        .driver-projection {{ width: 64px; color: #d92727; font-weight: 800; text-align: center; }}
+        .bet-eleventh {{ margin: 0; padding: 14px 18px; border-top: 1px solid #e4e6eb; color: #555b68; font-size: 13px; }}
+        .bet-eleventh strong {{ color: #171a23; }}
         .analysis-box {{
-            background-color: #fff3e0;
-            border-left: 4px solid #ff9800;
-            padding: 15px;
+            background-color: #fff7ee;
+            border: 1px solid #ffd9ad;
+            padding: 18px;
             margin: 20px 0;
-            border-radius: 4px;
+            border-radius: 12px;
         }}
         .analysis-box h4 {{
             margin-top: 0;
             color: #f57c00;
         }}
+        .metrics-table {{ width: 100%; border-collapse: separate; border-spacing: 6px; margin: 12px -6px 4px; }}
+        .metric-card {{ padding: 12px 10px; background: #ffffff; border: 1px solid #f0d4b5; border-radius: 8px; text-align: center; vertical-align: top; }}
+        .metric-card span {{ display: block; color: #777d89; font-size: 10px; line-height: 1.25; text-transform: uppercase; }}
+        .metric-card strong {{ display: block; margin-top: 5px; color: #171a23; font-size: 19px; }}
         .probability-badges {{
             display: flex;
             gap: 10px;
@@ -1132,18 +1184,25 @@ def salvar_aposta(
             margin: 15px 0;
         }}
         .footer {{
-            background-color: #f5f5f5;
+            background-color: #0b0e16;
             padding: 20px;
             text-align: center;
             font-size: 12px;
-            color: #666666;
-            border-top: 1px solid #e0e0e0;
+            color: #aeb3bf;
         }}
         .disclaimer {{
             font-size: 12px;
             color: #999;
             margin-top: 15px;
             font-style: italic;
+        }}
+        @media only screen and (max-width: 560px) {{
+            body {{ padding: 0; }}
+            .container {{ border-radius: 0; }}
+            .race-title {{ font-size: 20px; }}
+            .track-cell {{ width: 120px; padding-right: 14px; }}
+            .track-map {{ width: 112px; max-height: 96px; }}
+            .content {{ padding: 20px; }}
         }}
     </style>
 </head>
@@ -1152,29 +1211,28 @@ def salvar_aposta(
         <div class="header">
             <img src="{escape_html_attr(bf1_logo_uri)}" alt="BF1 Logo" class="logo">
         </div>
+        <table role="presentation" class="race-hero">
+            <tr>
+                <td class="race-hero-copy">
+                    <p class="race-kicker">Aposta confirmada · {escape_html_text(tipo_prova_regra)}</p>
+                    <h1 class="race-title">{escape_html_text(nome_prova_bd)}</h1>
+                    <div class="race-country"><span class="race-flag">{flag_pais}</span>{nome_pais}</div>
+                </td>
+                <td class="track-cell">{track_html}</td>
+            </tr>
+        </table>
         <div class="content">
             <p class="greeting">Olá {escape_html_text(usuario['nome'])},</p>
             <div class="success-message">
-                <strong>✓ Aposta registrada com sucesso!</strong> Sua aposta para <strong>{escape_html_text(nome_prova_bd)}</strong> foi confirmada no sistema.
+                <strong>✓ Aposta registrada com sucesso.</strong> Sua estratégia já está no grid.
             </div>
             <div class="details-box">
-                <h3>Detalhes da Aposta</h3>
-                <div class="detail-row">
-                    <span class="detail-label">Prova:</span>
-                    <span class="detail-value">{escape_html_text(nome_prova_bd)}</span>
-                </div>
-                <div class="detail-row">
-                    <span class="detail-label">Pilotos:</span>
-                    <span class="detail-value">{escape_html_text(', '.join(pilotos))}</span>
-                </div>
-                <div class="detail-row">
-                    <span class="detail-label">Fichas:</span>
-                    <span class="detail-value">{escape_html_text(', '.join(map(str, fichas)))}</span>
-                </div>
-                <div class="detail-row">
-                    <span class="detail-label">Palpite 11º:</span>
-                    <span class="detail-value">{escape_html_text(piloto_11)}</span>
-                </div>
+                <h3>Seu grid projetado</h3>
+                <table role="presentation" class="drivers-table">
+                    <thead><tr><th>#</th><th>Piloto</th><th>Fichas</th><th>Projeção</th></tr></thead>
+                    <tbody>{aposta_rows_html}</tbody>
+                </table>
+                <p class="bet-eleventh"><strong>Palpite para 11º:</strong> {escape_html_text(piloto_11)}</p>
             </div>
             {f'''<div class="analysis-box">
                 <h4>📊 Análise da Aposta</h4>
@@ -1234,6 +1292,7 @@ def salvar_aposta(
         ip_address=ip_apostador,
         temporada=temporada,
         status="Registrada",
+        origem_aposta=origem_aposta,
     )
     return True
 
@@ -1378,6 +1437,13 @@ def gerar_aposta_sem_ideias(usuario_id, prova_id, nome_prova, temporada=None):
     horario_prova = str(prova_atual["horario_prova"].iloc[0])
     pode, msg, _ = pode_fazer_aposta(data_prova, horario_prova)
     if not pode:
+        usuario = get_user_by_id(usuario_id) or {}
+        registrar_log_aposta(
+            usuario_id=usuario_id, prova_id=prova_id, apostador=str(usuario.get("nome", "Participante")),
+            pilotos="", aposta="", nome_prova=nome_prova, piloto_11="", tipo_aposta=1,
+            automatica=0, horario=now_sao_paulo(), ip_address=get_client_ip(), temporada=temporada,
+            status="Não Registrada", origem_aposta="sem_ideias",
+        )
         return False, f"Aposta fora do prazo. {msg}", None
 
     tipo_prova = _determinar_tipo_prova(prova_atual.iloc[0], nome_prova)
@@ -1428,6 +1494,7 @@ def gerar_aposta_sem_ideias(usuario_id, prova_id, nome_prova, temporada=None):
         temporada=temporada,
         show_errors=False,
         permitir_salvar_tardia=False,
+        origem_aposta="sem_ideias",
     )
 
     if not ok:

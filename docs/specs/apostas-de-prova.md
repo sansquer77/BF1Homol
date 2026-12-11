@@ -2,8 +2,8 @@
 tipo: spec
 area: apostas
 status: implementado
-versao: 1.4
-atualizado: 2026-09-19
+versao: 1.13
+atualizado: 2026-10-10
 relacionados:
   - "[[02_regras_de_negocio]]"
   - "[[specs/deadline-de-apostas]]"
@@ -16,7 +16,7 @@ aliases: ["Apostas de Prova"]
 # Apostas de prova
 
 > [!info] Status
-> **implementado** · área: `apostas` · atualizado em 2026-09-19 · relacionados: [[02_regras_de_negocio]], [[specs/deadline-de-apostas]], [[specs/pontuacao-de-provas]], [[specs/apostas-automaticas]]
+> **implementado** · área: `apostas` · atualizado em 2026-09-20 · relacionados: [[02_regras_de_negocio]], [[specs/deadline-de-apostas]], [[specs/pontuacao-de-provas]], [[specs/apostas-automaticas]]
 
 ## Problema
 
@@ -62,6 +62,29 @@ explicitamente autorizadas.
 12. Nome completo, caixa e acentos são normalizados. Um sobrenome ou token
     identifica o piloto somente quando a correspondência é única; entradas
     desconhecidas ou ambíguas são recusadas sem escolher silenciosamente.
+13. A integração Gemini desabilita AFC e repete uma única vez, após espera curta,
+    somente respostas HTTP 429 ou 503; demais falhas seguem para o fallback local.
+14. Toda tentativa de `Sem Ideias` é auditada com essa origem: dentro do prazo
+    como **Registrada** e fora do prazo como **Não Registrada**, sem persistir aposta inválida.
+15. Antes da chamada externa, o backend verifica se as regras são viáveis. O schema
+    estruturado restringe pilotos, quantidade de itens e fichas aos valores vigentes;
+    a validação de domínio permanece obrigatória antes da persistência.
+16. Saídas JSON curtas não usam orçamento de thinking. A análise do e-mail pede
+    somente comentário em texto puro validado; métricas são calculadas pelo BF1.
+17. A estimativa atribui cada piloto a no máximo uma posição pontuável e cada
+    posição a no máximo um piloto, maximizando a compatibilidade estatística do conjunto.
+18. Pontos estimados representam somente a pontuação do grid projetado: pontos da
+    posição exclusiva multiplicados pelas fichas. A probabilidade é exibida
+    separadamente e não reduz novamente a pontuação projetada; bônus do 11º e
+    abandono permanecem indicadores separados.
+19. Sprint usa sua tabela e, quando configurado, dobra o resultado completo. A
+    estimativa nunca supera o teto teórico da regra aplicável.
+20. A integração é direcionada à família Gemini 3.x: geração estruturada usa
+    `thinking_level=minimal` e nenhuma chamada envia parâmetros de amostragem.
+21. O comentário do email referencia dados concretos da aposta, usa repertório
+    por cenário e rejeita resposta genérica, URL ou instrução de prompt.
+22. O email apresenta discretamente a posição exclusiva projetada de cada piloto,
+    além de país, bandeira e traçado quando o circuito cadastrado possui ativo local.
 
 ## Interface, serviços e dados
 
@@ -96,6 +119,31 @@ explicitamente autorizadas.
     utilizado.
 15. Dado sobrenome/token ambíguo, quando a aposta é enviada, então o backend
     recusa a composição e não persiste uma escolha arbitrária.
+16. Dado retorno 429 ou 503 do Gemini, quando gerar `Sem Ideias`, então ocorre
+    no máximo uma repetição curta antes do fallback; outros erros não são repetidos.
+17. Dado acionamento de `Sem Ideias` fora do prazo, então nenhuma aposta é
+    persistida e uma tentativa **Não Registrada** aparece no log.
+18. Dadas regras inviáveis, quando `Sem Ideias` for acionado, então o fallback é
+    usado sem consumir uma chamada externa.
+19. Dadas regras viáveis, quando o Gemini responder, então nomes e limites são
+    restringidos pelo schema e a resposta ainda passa pela validação canônica.
+20. Dada análise de e-mail, quando a resposta textual for aceita, então o
+    comentário é validado e as métricas locais compõem a mensagem.
+21. Dados pilotos com maior probabilidade para a mesma posição, quando estimar,
+    então a posição é usada uma única vez e os demais recebem posições distintas.
+22. Dada prova Normal ou Sprint, quando estimar pontos, então a tabela e o
+    multiplicador aplicáveis compõem o valor, limitado somente pelo teto teórico.
+23. Dado Gemini 3.x configurado, quando gerar uma aposta estruturada, então a
+    chamada usa pensamento mínimo sem `temperature` nem `thinking_budget`.
+24. Dada resposta textual sem vínculo com piloto, equipe, fichas, distribuição
+    ou palpite, então o email usa o fallback local contextual.
+25. Dado circuito conhecido, quando confirmar a aposta, então a comunicação
+    relaciona visualmente prova, país, traçado, fichas e posições projetadas.
+26. Dado um campo de piloto no formulário, quando recebe foco ou é clicado,
+    então uma lista com todos os pilotos elegíveis é exibida para seleção e a
+    digitação de nome completo ou sobrenome continua disponível.
+27. Dada uma nova linha de piloto, quando é adicionada ao formulário, então o
+    campo de piloto inicia vazio, sem uma seleção automática.
 
 ## Verificação
 
@@ -103,6 +151,9 @@ explicitamente autorizadas.
 - Critério 8 — `tests/test_apostas_dataframe_contract.py` e `tests/test_performance_optimizations.py`.
 - Critério 1 — verificação de integração do fluxo de envio.
 - Critérios 1–15 na V4 — `tests/test_race_bets_v4.py`, contrato estático do frontend e testes de API/segurança.
+- Critério 26 — contrato estático em `tests/test_v4_frontend_foundation.py` e
+  verificação manual do seletor pesquisável em `/apostas`.
+- Critério 27 — contrato estático em `tests/test_v4_frontend_foundation.py`.
 
 ## Pendências
 
@@ -121,8 +172,31 @@ explicitamente autorizadas.
 - [x] Expor `Sem ideias` reutilizando o gerador V3 e recarregar a composição. Fecha: critérios 11 e 12.
 - [x] Tornar a seleção pesquisável, omitir escolhas anteriores e resolver
   sobrenomes únicos também no servidor. Fecha: critérios 13 a 15.
+- [x] Exibir explicitamente todos os pilotos elegíveis ao focar o campo, sem
+  remover a digitação livre. Fecha: critério 26.
+- [x] Manter novas linhas sem piloto pré-selecionado. Fecha: critério 27.
 
 ## Changelog
+
+- `1.13` — 2026-10-10 — Campos de piloto passam a abrir uma lista explícita de
+  opções elegíveis, mantendo pesquisa e digitação de nomes; novas linhas não
+  recebem piloto pré-selecionado.
+
+- `1.12` — 2026-09-20 — Confirmação por email ganha visual do circuito e tabela auditável de fichas e posições projetadas.
+
+- `1.11` — 2026-09-20 — Comentários ganham exemplos por cenário, vínculo contextual obrigatório e proteção reforçada contra injeção.
+
+- `1.10` — 2026-09-20 — Integração Gemini 3.x passa a usar pensamento mínimo estruturado e amostragem padrão do modelo.
+
+- `1.9` — 2026-09-20 — Pontos passam a representar o grid projetado; probabilidades ficam separadas e o teto atua somente como limite superior.
+
+- `1.8` — 2026-09-20 — Estimativa passa a usar atribuição exclusiva de posições, esperança probabilística e teto por tipo de prova.
+
+- `1.7` — 2026-09-20 — Análise do email simplificada para texto validado, sem JSON ou métricas redundantes do Gemini.
+
+- `1.6` — 2026-09-20 — Schema Gemini passa a incorporar regras vigentes, preflight evita chamadas inviáveis e saídas JSON desabilitam thinking.
+
+- `1.5` — 2026-09-20 — AFC desabilitado, retry restrito a 429/503 e origem/status de `Sem Ideias` explicitamente auditados.
 
 - `1.4` — 2026-09-19 — Seletores passam a omitir pilotos já usados e a resolver sobrenomes únicos para o nome canônico.
 - `1.3` — 2026-09-13 — Formulário V4 recebe geração `Sem ideias` compatível com o fluxo V3.5.

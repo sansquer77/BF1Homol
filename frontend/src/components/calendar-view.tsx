@@ -1,8 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest, type Race } from "@/lib/api/client";
+import { CircuitTrackImage } from "@/components/circuit-track-image";
 import { TRACK_ASSETS } from "@/lib/track-assets";
 import { useSeason } from "@/lib/season-context";
 import { useTimezone } from "@/lib/timezone-context";
@@ -61,7 +61,7 @@ export function CalendarView() {
         {orderedRaces.map(({ race, originalIndex, occurred }) => {
           const track = race.circuit_id ? TRACK_ASSETS[race.circuit_id] : undefined;
           return <article className={race.id === nextRaceId ? "race-card race-card--next" : occurred ? "race-card race-card--past" : "race-card"} key={race.id}>
-            <div className="race-card__art">{track ? <Image src={track.src} alt={"Desenho da pista de " + race.name} fill sizes="(max-width: 760px) 100vw, 280px" /> : <span aria-hidden="true">BF1</span>}</div>
+            <div className="race-card__art">{race.circuit_id ? <CircuitTrackImage key={race.circuit_id} circuitId={race.circuit_id} localSource={track?.src} alt={"Desenho da pista de " + race.name} sizes="(max-width: 760px) 100vw, 280px" fallback={<span aria-hidden="true">BF1</span>} /> : <span aria-hidden="true">BF1</span>}</div>
             <div className="race-card__body"><div className="race-card__top"><span className="race-round">R{String(originalIndex + 1).padStart(2, "0")}</span><span className={race.type.toLowerCase() === "sprint" ? "race-type race-type--sprint" : "race-type"}>{race.type}</span></div><h2>{race.name.replace("Grande Prêmio", "GP")}</h2><dl><div><dt>Data</dt><dd>{formatDate(race.date, race.time ?? null)}</dd></div><div><dt>Largada</dt><dd>{formatTime(race.date, race.time ?? null)}</dd></div></dl>{race.id === nextRaceId ? <span className="next-badge">Próxima prova</span> : occurred ? <span className="past-badge">Realizada</span> : null}</div>
           </article>;
         })}

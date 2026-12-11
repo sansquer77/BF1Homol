@@ -2,8 +2,8 @@
 tipo: produto
 area: meta
 status: implementado
-versao: 1.25
-atualizado: 2026-09-20
+versao: 1.27
+atualizado: 2026-11-23
 relacionados:
   - "[[sdd]]"
   - "[[01_necessidade]]"
@@ -65,6 +65,7 @@ Obsidian e permanece legível no GitHub, IDEs e ferramentas de IA.
 - [[specs/apostas-de-campeonato|Apostas de campeonato]]
 - [[specs/classificacao|Classificação]]
 - [[specs/gestao-de-usuarios|Gestão de usuários]]
+- [[specs/gestao-de-equipes|Gestão de equipes]]
 - [[specs/gestao-de-temporadas-e-regras|Gestão de temporadas e regras]]
 - [[specs/calendario-provas-e-pilotos|Calendário, provas e pilotos]]
 - [[specs/historico-do-participante|Histórico do participante]]
@@ -100,6 +101,10 @@ migração gradual de cada módulo.
 - Código e testes são a fonte executável; specs ancoram intenção e aceite.
 
 ## Changelog
+
+- `1.27` — 2026-11-23 — Telemetria passa a apresentar o traçado animado e o resumo visual do próximo circuito.
+
+- `1.26` — 2026-09-20 — Adicionada a spec focada da gestão e edição de cores de equipes.
 
 - `1.25` — 2026-09-20 — Promoção para produção agendada; validações de homologação e estratégia de rollback reconciliadas.
 - `1.24` — 2026-09-20 — Cache FastAPI consolidado como autoridade única, com agrupamento de misses concorrentes por chave.

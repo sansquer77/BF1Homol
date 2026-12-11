@@ -29,11 +29,12 @@ class V4ApiSecurityTests(unittest.TestCase):
         cls.client = TestClient(app, raise_server_exceptions=False)
 
     def test_live_health_has_versioned_contract_and_request_id(self):
-        with patch("db.repo_observability.record_event"):
+        with patch("db.repo_observability.record_event") as record:
             response = self.client.get("/api/v1/health/live")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
         self.assertTrue(response.headers["x-request-id"])
+        record.assert_not_called()
 
     def test_about_requires_session_and_returns_canonical_v4_version(self):
         with patch("db.repo_observability.record_event"):

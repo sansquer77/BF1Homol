@@ -89,6 +89,17 @@ class TelemetryWeather(BaseModel):
     wind_speed_kmh: float | None = None
 
 
+class TelemetryCircuitFacts(BaseModel):
+    first_grand_prix: int | None = None
+    laps: int | None = None
+    race_distance_km: float | None = None
+    circuit_length_km: float | None = None
+    fastest_lap: str | None = None
+    last_winner: str | None = None
+    last_fastest_lap: str | None = None
+    last_fastest_lap_year: int | None = None
+
+
 class TelemetryNextRace(BaseModel):
     id: int
     name: str
@@ -100,6 +111,7 @@ class TelemetryNextRace(BaseModel):
     circuit_id: str | None = None
     has_bet: bool = False
     weather: TelemetryWeather | None = None
+    circuit_facts: TelemetryCircuitFacts | None = None
 
 
 class TelemetryMetrics(BaseModel):
@@ -225,6 +237,7 @@ class ClassificationRaceScore(BaseModel):
     points: float
     maximum_percentage: float
     cumulative_points: float
+    race_position: int
     position: int
 
 
@@ -628,6 +641,7 @@ class BettingLogItem(BaseModel):
     ip_address: str | None = None
     temporada: str | int | None = None
     status: str | None = None
+    origem_aposta: str | None = None
 
 
 class BettingLogsResponse(BaseModel):

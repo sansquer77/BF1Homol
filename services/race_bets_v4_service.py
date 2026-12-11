@@ -120,8 +120,6 @@ def place_race_bet(season: str, race_id: int, allocations: list[dict[str, Any]],
     race = snapshot.get("selected_race")
     if not race or int(race["id"]) != int(race_id):
         raise ValueError("Prova não encontrada na temporada.")
-    if not race["is_open"]:
-        raise AuthorizationDenied("Prazo de apostas encerrado para esta prova.")
     drivers = {item["name"]: item for item in snapshot["drivers"]}
     available_names = list(drivers)
     names = [_resolve_driver_name(item.get("driver"), available_names) for item in allocations]
@@ -159,9 +157,6 @@ def generate_race_bet(season: str, race_id: int, context: AuthenticatedContext) 
     race = snapshot.get("selected_race")
     if not race or int(race["id"]) != int(race_id):
         raise ValueError("Prova não encontrada na temporada.")
-    if not race["is_open"]:
-        raise AuthorizationDenied("Prazo de apostas encerrado para esta prova.")
-
     from services.bets_write import gerar_aposta_sem_ideias
     generated, message, _ = gerar_aposta_sem_ideias(
         usuario_id=context.user_id,

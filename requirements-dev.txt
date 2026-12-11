@@ -1,3 +1,0 @@
-# Ferramentas de desenvolvimento e caracterização durante a migração.
--r requirements.txt
-pytest>=8.0.0

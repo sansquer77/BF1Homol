@@ -1,0 +1,130 @@
+alerts:
+- rule: DEPLOYMENT_FAILED
+- rule: DOMAIN_FAILED
+databases:
+- engine: PG
+  name: bf1prod
+  version: "18"
+envs:
+- key: JWT_SECRET
+  scope: RUN_AND_BUILD_TIME
+  type: SECRET
+  value: EV[1:sL7bMoacmrnIqqxyxOl3BwxzZ0Zj4V9f:FwzK4FaV9Uv8DQ1bfycGggxSTLzmq9mhEy69siM+6R06KyEUVNJCl5pBzXnGM0DSs6S0drLijNSciQnnPi2Tae061VOiLtNEgO/s1kYeu/4AhIlAG4Hl9bvyPX5xNDHzUZ4WdDZjCJFK]
+- key: usuario_master
+  scope: RUN_AND_BUILD_TIME
+  type: SECRET
+  value: EV[1:KEp0tIbBD4IkxOuBrsN+Jo1C2oTibODH:8IXNf6xU7oPnyLtr9f8eNGcSE+XZTg==]
+- key: senha_master
+  scope: RUN_AND_BUILD_TIME
+  type: SECRET
+  value: EV[1:MTiUl4mIbgh8EUD3PqLlALQ0w8xDHjV3:WXx3HYbHv5R8qz4yDTYP3Loo5xWAFSJM1A==]
+- key: SENHA_EMAIL
+  scope: RUN_AND_BUILD_TIME
+  type: SECRET
+  value: EV[1:/v3sqQw3tMggaFpZNMyBFEwdhddrLcy5:gTLRCqHp0JBztutaxqERNXjZkrxT/P8cHV4zaWfYGrvgneA=]
+- key: email_master
+  scope: RUN_AND_BUILD_TIME
+  type: SECRET
+  value: EV[1:ygrm+wudTuFa1mcaOs/xJF0Cqp5IAVss:9VIyOzkEP1tG27uyA9YoW+NsqVetGqLawsn9nRFmxesKWeE9G6aS]
+- key: GEMINI_API_KEY
+  scope: RUN_AND_BUILD_TIME
+  type: SECRET
+  value: EV[1:hfA7+gq3yMEN8UQRzdNs3fQ4pIlnUtCT:Uyo5EeGdbEBbt7sdn0vtSeohnxn3r6amQECCtlprP84ZIaCUI5CM9+fznVJZgtE39EHwgwC92H2J2b43De8KpRAs331q]
+- key: GEMINI_MODEL
+  scope: RUN_TIME
+  value: gemini-3.5-flash
+- key: EMAIL_REMETENTE
+  scope: RUN_AND_BUILD_TIME
+  type: SECRET
+  value: EV[1:wpu3kJcxVDpFmQZgMzUN3TzSkIIhhyl/:OnXt9AZwD+TATxb9skXaClOEMWuvKDeNRbPwFLYyRccNqA==]
+- key: SMTP_SERVIDOR
+  scope: RUN_AND_BUILD_TIME
+  value: smtp.gmail.com
+- key: SMTP_PORTA
+  scope: RUN_AND_BUILD_TIME
+  value: "465"
+features:
+- buildpack-stack=ubuntu-22
+ingress:
+  rules:
+  - component:
+      name: bf1-api
+      preserve_path_prefix: true
+    match:
+      path:
+        prefix: /api
+  - component:
+      name: bf1-frontend
+    match:
+      path:
+        prefix: /
+name: bf1
+region: nyc
+services:
+- alerts:
+  - operator: GREATER_THAN
+    rule: CPU_UTILIZATION
+    value: 75
+    window: ONE_HOUR
+  environment_slug: python
+  envs:
+  - key: DATABASE_URL
+    scope: RUN_TIME
+    value: ${bf1prod.DATABASE_URL}
+  - key: ALLOWED_ORIGINS
+    scope: RUN_TIME
+    value: ${APP_URL}
+  github:
+    branch: main
+    deploy_on_push: true
+    repo: sansquer77/BF1
+  health_check:
+    failure_threshold: 5
+    http_path: /api/v1/health/ready
+    initial_delay_seconds: 30
+    period_seconds: 10
+    port: 8000
+    success_threshold: 1
+    timeout_seconds: 5
+  http_port: 8000
+  instance_count: 1
+  instance_size_slug: apps-s-1vcpu-0.5gb
+  liveness_health_check:
+    failure_threshold: 6
+    http_path: /api/v1/health/live
+    initial_delay_seconds: 30
+    period_seconds: 10
+    port: 8000
+    success_threshold: 1
+    timeout_seconds: 5
+  name: bf1-api
+  run_command: uvicorn api.main:app --host 0.0.0.0 --port 8000
+  source_dir: /
+- environment_slug: node-js
+  envs:
+  - key: BF1_API_ORIGIN
+    scope: RUN_AND_BUILD_TIME
+    value: http://bf1-api:8000
+  github:
+    branch: main
+    deploy_on_push: true
+    repo: sansquer77/BF1
+  health_check:
+    failure_threshold: 9
+    http_path: /
+    period_seconds: 10
+    success_threshold: 1
+    timeout_seconds: 1
+  http_port: 3000
+  instance_count: 1
+  instance_size_slug: apps-s-1vcpu-0.5gb
+  liveness_health_check:
+    failure_threshold: 9
+    http_path: /
+    period_seconds: 10
+    success_threshold: 1
+    timeout_seconds: 1
+  name: bf1-frontend
+  build_command: pnpm run build && mkdir -p .next/standalone/public .next/standalone/.next/static && cp -R public/. .next/standalone/public/ && cp -R .next/static/. .next/standalone/.next/static/
+  run_command: HOSTNAME=0.0.0.0 PORT=3000 node .next/standalone/server.js
+  source_dir: /frontend

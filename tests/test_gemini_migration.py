@@ -42,6 +42,10 @@ class _FakeGenai:
 
 
 class _FakeTypes:
+    class AutomaticFunctionCallingConfig:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
     class HttpOptions:
         def __init__(self, **kwargs):
             self.kwargs = kwargs
@@ -76,15 +80,93 @@ class GeminiMigrationTests(unittest.TestCase):
             result = gemini_service.gerar_conteudo_gemini(
                 system_instruction="sistema",
                 prompt="entrada",
-                temperature=0.2,
                 max_output_tokens=50,
             )
 
         self.assertEqual("resposta Gemini", result)
         self.assertEqual("test-key", fake_genai.client.init_kwargs["api_key"])
         self.assertEqual("gemini-test", fake_genai.client.models.call["model"])
+        config = fake_genai.client.models.call["config"]
+        self.assertTrue(config.kwargs["automatic_function_calling"].kwargs["disable"])
         self.assertTrue(fake_genai.client.closed)
 
+    def test_retries_once_only_for_503(self):
+        fake_genai = _FakeGenai()
+        with (
+            patch.object(gemini_service, "genai", fake_genai),
+            patch.object(gemini_service, "types", _FakeTypes),
+            patch.object(gemini_service.time, "sleep") as sleep,
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=False),
+            patch.object(_FakeModels, "generate_content", side_effect=[RuntimeError("503 UNAVAILABLE"), _FakeResponse()]) as generate,
+        ):
+            result = gemini_service.gerar_conteudo_gemini(system_instruction="s", prompt="p", max_output_tokens=20)
+        self.assertEqual("resposta Gemini", result)
+        self.assertEqual(2, generate.call_count)
+        sleep.assert_called_once_with(gemini_service.RETRY_BACKOFF_SECONDS)
+
+    def test_does_not_retry_non_transient_error(self):
+        fake_genai = _FakeGenai()
+        with (
+            patch.object(gemini_service, "genai", fake_genai),
+            patch.object(gemini_service, "types", _FakeTypes),
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=False),
+            patch.object(_FakeModels, "generate_content", side_effect=RuntimeError("400 INVALID_ARGUMENT")) as generate,
+        ):
+            result = gemini_service.gerar_conteudo_gemini(system_instruction="s", prompt="p", max_output_tokens=20)
+        self.assertIsNone(result)
+        self.assertEqual(1, generate.call_count)
+
+    def test_optional_email_mode_does_not_retry_transient_error(self):
+        fake_genai = _FakeGenai()
+        with (
+            patch.object(gemini_service, "genai", fake_genai),
+            patch.object(gemini_service, "types", _FakeTypes),
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=False),
+            patch.object(_FakeModels, "generate_content", side_effect=RuntimeError("503 UNAVAILABLE")) as generate,
+        ):
+            result = gemini_service.gerar_conteudo_gemini(
+                system_instruction="s",
+                prompt="p",
+                max_output_tokens=20,
+                retry_transient=False,
+                operation_name="comentario_email_aposta",
+            )
+        self.assertIsNone(result)
+        self.assertEqual(1, generate.call_count)
+
+    def test_structured_output_disables_thinking(self):
+        fake_genai = _FakeGenai()
+        with (
+            patch.object(gemini_service, "genai", fake_genai),
+            patch.object(gemini_service, "types", _FakeTypes),
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=False),
+        ):
+            gemini_service.gerar_conteudo_gemini(
+                system_instruction="s", prompt="p", max_output_tokens=50,
+                response_schema={"type": "object", "properties": {"value": {"type": "string"}}},
+            )
+        config = fake_genai.client.models.call["config"]
+        self.assertEqual("minimal", config.kwargs["thinking_config"]["thinking_level"])
+        self.assertNotIn("thinking_budget", config.kwargs["thinking_config"])
+        self.assertNotIn("temperature", config.kwargs)
+
+    def test_plain_text_can_request_minimal_thinking(self):
+        fake_genai = _FakeGenai()
+        with (
+            patch.object(gemini_service, "genai", fake_genai),
+            patch.object(gemini_service, "types", _FakeTypes),
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=False),
+        ):
+            gemini_service.gerar_conteudo_gemini(
+                system_instruction="s",
+                prompt="p",
+                max_output_tokens=180,
+                thinking_level="minimal",
+                operation_name="comentario_email_aposta",
+            )
+        config = fake_genai.client.models.call["config"]
+        self.assertEqual("minimal", config.kwargs["thinking_config"]["thinking_level"])
+        self.assertNotIn("response_mime_type", config.kwargs)
 
 if __name__ == "__main__":
     unittest.main()

@@ -83,6 +83,7 @@ class CircuitResponse(BaseModel):
 class CircuitRefreshResponse(BaseModel):
     temporadas: int = Field(ge=0)
     circuitos: int = Field(ge=0)
+    fatos: int = Field(default=0, ge=0)
 
 
 class ResultRequest(BaseModel):

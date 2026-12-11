@@ -2,8 +2,8 @@
 tipo: produto
 area: releases
 status: implementado
-versao: 1.28
-atualizado: 2026-09-20
+versao: 1.51
+atualizado: 2026-10-10
 relacionados:
   - "[[sdd]]"
   - "[[03_spec]]"
@@ -14,8 +14,143 @@ aliases: ["Changelog do produto", "Versões do BF1"]
 
 # Changelog do produto BF1
 
+### 4.9.2
+
+- A Telemetria identifica a volta mais rápida pela última edição do circuito,
+  exibindo o ano correspondente e evitando confundir esse dado com o recorde
+  histórico.
+
+### 4.9.1
+
+- A volta mais rápida do catálogo passa a ser atualizada pela API histórica
+  durante “Atualizar circuitos”, corrigindo valores defasados como o do Catar.
+  A menor marca é calculada mesmo quando a API não fornece `millis`, e nenhuma
+  marca estática é usada como fallback quando a fonte não confirma o dado.
+
+### 4.9.0
+
+- A Telemetria passa a exibir o último vencedor do circuito consultado em
+  runtime na API Jolpica, sem persistir esse dado no catálogo local.
+
+### 4.8.5
+
+- Corrigido o enquadramento do mapa da Telemetria, preservando o `viewBox` do
+  SVG, usando somente o traçado principal e redistribuindo o espaço do card.
+
+### 4.8.4
+
+- Corrigido o recorte do mapa ampliado no card da Telemetria, limitando o SVG
+  à largura disponível da coluna.
+
+### 4.8.3
+
+- Refinado o enquadramento do mapa e do quadro de informações da Telemetria:
+  mapa maior, traçado mais fino e conjunto reposicionado para dentro do card.
+
+### 4.8.2
+
+- O mapa da Telemetria volta à paleta vermelha do app, recebe um marcador branco
+  animado de forma contínua e passa a ficar ao lado do quadro de informações no desktop;
+  no mobile, o resumo ocupa o espaço principal.
+
+### 4.8.1
+
+- O catálogo de fatos dos circuitos passa a ser persistido e atualizado junto
+  com a função “Atualizar circuitos”, chegando à Telemetria sem duplicar a
+  fonte de verdade no frontend.
+
+### 4.8.0
+
+- A Telemetria passa a animar o traçado do próximo circuito e alterna para um
+  quadro visual com fatos do circuito, preservando fallback local e suporte a
+  movimento reduzido.
+
+### 4.7.5
+
+- Buildpack do frontend passa a usar Node.js 22.x explicitamente, evitando
+  falha ao resolver e baixar uma versão major futura do Node.
+
+### 4.7.4
+
+- Build do frontend deixa de incluir artefatos Next.js versionados e prepara
+  explicitamente os diretórios e assets necessários para executar a saída
+  standalone.
+
+### 4.7.3
+
+- O gráfico de posição ao longo do campeonato passa a ordenar cada etapa pelo
+  acumulado líquido, já com o descarte aplicado.
+
+### 4.7.2
+
+- A imagem da classificação geral passa a incluir a coluna `Diferença`,
+  preservando as demais colunas.
+
+### 4.7.1
+
+- O acumulado do comparativo da etapa e da imagem PNG passa a descontar o
+  descarte provisório, com nota explicando que esse valor já o considera.
+
+### 4.7.0
+
+- O formulário de apostas abre uma lista pesquisável com todos os pilotos
+  elegíveis em cada campo, sem remover a digitação de nome ou sobrenome.
+
+### 4.6.3
+
+- O PNG do comparativo da etapa marca `Acumulado*` e informa que o acumulado
+  não considera os descartes. Textos da tela Regras foram simplificados para
+  retirar referências visíveis à V3.5.
+
+### 4.6.2
+
+- Refinado o alinhamento da barra e do percentual na coluna `% do máximo` do
+  comparativo da etapa.
+
+### 4.6.1
+
+- Corrigida a barra de `% do máximo` no comparativo da etapa: o preenchimento e
+  o percentual agora são renderizados diretamente na tabela, sem depender de
+  gráficos ApexCharts individuais por linha.
+
+### 4.6.0
+
+- Comparativo da etapa: a coluna `% do máximo` passa a ser um gráfico de barras
+  preenchido com ApexCharts, com o percentual à direita.
+- Imagem da prova exportada em PNG reproduz as mesmas colunas do comparativo da
+  etapa (`Pos. prova`, `Pos. campeonato`, `Participante`, `Pontos na prova`,
+  `% do máximo`, `Acumulado`).
+- Rodapé da imagem da prova exibe `Máximo da etapa` com o valor calculado para
+  o tipo daquela prova (Normal ou Sprint).
+
+### 4.5.3
+
+- Limpeza diária de `application_logs` enquanto a API está ativa, coordenada
+  entre réplicas PostgreSQL, além da limpeza no startup.
+
+### 4.5.2
+
+- Requests HTTP 200 deixam de gerar linhas em `application_logs`, e a retenção
+  padrão desses logs passa a 15 dias para conter o crescimento do banco.
+
+### 4.5.1
+
+- IDs canônicos de circuitos são traduzidos para os IDs do catálogo SVG durante
+  a atualização, permitindo preencher desenhos ausentes sem alterar os IDs do app.
+
+### 4.5.0
+
+- Atualização de circuitos passa a baixar e persistir SVGs ausentes no PostgreSQL;
+  a primeira atualização também preenche os circuitos antigos disponíveis. API
+  autenticada serve os desenhos sem consulta externa durante a navegação.
+
+### 4.4.0
+
+- Calendário e painel passam a exibir os desenhos de Sepang, Portimão e Imola,
+  permitindo representar provas substitutas com seus identificadores canônicos.
+
 > [!info] Status
-> **implementado** · área: `releases` · atualizado em 2026-09-19 · relacionados: [[sdd]], [[03_spec]], [[07_guia_deploy]]
+> **implementado** · área: `releases` · atualizado em 2026-09-28 · relacionados: [[sdd]], [[03_spec]], [[07_guia_deploy]]
 
 Este documento registra versões do aplicativo. A versão documental deste
 arquivo aparece no frontmatter e evolui independentemente do produto.
@@ -24,6 +159,106 @@ arquivo aparece no frontmatter e evolui independentemente do produto.
 > As Fases 1–9 estão concluídas, incluindo backup/restore Excel confirmado em
 > homologação. A promoção para produção da Fase 10 está agendada para
 > 2026-09-20; health checks e observação pós-deploy permanecem pendentes.
+
+### 4.3.1
+
+- Comentários de aposta em texto puro passam a usar
+  `thinking_level=minimal`, evitando que o raciocínio dinâmico do Gemini 3
+  consuma o limite antes de produzir as duas frases.
+- Encerramentos anormais agora registram `finish_reason` e contagens de tokens
+  sem expor o comentário, facilitando distinguir truncamento de rejeição.
+
+### 4.3.0
+
+- Emails de lembrete de aposta e publicação de resultado passam a usar a mesma
+  identidade visual responsiva da confirmação, com país, bandeira e traçado.
+- A notificação de resultado apresenta o detalhamento da pontuação e o total da
+  etapa em uma hierarquia mais clara, sem alterar as regras de cálculo.
+
+### 4.2.2
+
+- Comentários Gemini com Markdown leve ou prefixos editoriais passam a ser
+  normalizados e aproveitados; rejeições informam o motivo sem registrar conteúdo.
+
+### 4.2.1
+
+- Build do frontend passa a reutilizar a instalação feita pelo buildpack,
+  eliminando a segunda execução de `pnpm install` no comando customizado.
+
+### 4.2.0
+
+- Email de confirmação de prova recebe novo layout responsivo com país,
+  bandeira, traçado local e tabela de pilotos, fichas e posições projetadas.
+- Comentários de email deixam de repetir falhas transitórias do Gemini; logs
+  agora distinguem indisponibilidade externa de conteúdo rejeitado.
+
+### 4.1.11
+
+- Comentários de apostas passam a usar referências ácidas por cenário, exigir
+  vínculo concreto com a aposta e rejeitar URLs ou sinais de prompt injection.
+- Funções antigas sem consumidores foram removidas; o campeonato substitui a
+  probabilidade decorativa por um índice lúdico de ousadia claramente rotulado.
+
+### 4.1.10
+
+- Gemini 3.x passa a usar `thinking_level=minimal` nas respostas estruturadas
+  e mantém os parâmetros de amostragem padrão recomendados pelo modelo.
+- O contrato central deixa de receber `temperature`; geração de apostas e
+  comentários de email usam exclusivamente o comportamento nativo do modelo.
+
+### 4.1.9
+
+- Estimativa de pontos passa a representar o grid projetado exclusivo, sem
+  reduzir novamente cada posição pela probabilidade exibida em separado.
+- O teto teórico de prova Normal ou Sprint permanece como limite superior da
+  projeção. Probabilidade do 11º e risco de abandono permanecem indicadores
+  separados; Sprint aplica o multiplicador configurado.
+
+### 4.1.8
+
+- Estimativa de pontos passa a multiplicar cada posição exclusiva pela sua
+  probabilidade, fichas e pontuação, incluindo bônus e penalidade esperados.
+- Provas Normal e Sprint respeitam suas tabelas, multiplicador e teto teórico;
+  o percentual agregado passa a indicar a média das posições estimadas.
+
+### 4.1.7
+
+- Análise de aposta por email deixa de solicitar JSON redundante ao Gemini e
+  passa a pedir apenas duas frases em texto puro, validadas pelo backend.
+- Probabilidades e estimativas permanecem calculadas pelo BF1; resposta textual
+  inválida usa fallback local sem repetir a chamada externa.
+
+### 4.1.6
+
+- Editor de equipes passa a exibir as cores atuais e novas por amostra visual e
+  código hexadecimal sincronizados.
+- Cor secundária ausente permanece explícita e desabilita seu controle sem
+  apresentar uma cor substituta como se estivesse salva.
+
+### 4.1.5
+
+- Geração `Sem Ideias` envia ao Gemini um schema limitado aos pilotos e às
+  regras vigentes, mantendo validação canônica antes da persistência.
+- Regras inviáveis usam fallback sem chamada externa e saídas JSON curtas não
+  gastam orçamento com thinking.
+- Análise do e-mail recebe contrato estruturado mais restrito e diagnóstico de
+  respostas vazias, reduzindo respostas pagas sem conteúdo aproveitável.
+
+### 4.1.4
+
+- Gemini passa a operar sem AFC e repete uma única vez, com backoff curto,
+  somente respostas HTTP 429/503 antes do fallback local.
+- Log de apostas adota a matriz canônica de tipos e status, distinguindo
+  `Sem Ideias` e normalizando tentativas inválidas como `Não Registrada`.
+- Filtros de tipo e status passam a compartilhar a mesma área e o botão de
+  aplicação recebe maior destaque visual.
+
+### 4.1.3
+
+- Classificação resumida da Telemetria passa a exibir o `Total Válido`
+  canônico, incluindo bônus e descarte.
+- Comparativo da etapa passa a distinguir a posição obtida na prova da posição
+  acumulada no campeonato.
 
 ### 4.1.2
 
@@ -245,6 +480,29 @@ arquivo aparece no frontmatter e evolui independentemente do produto.
 - Alterações sem efeito observável no produto não geram uma nova versão.
 
 ## Changelog
+
+- `1.47` — 2026-10-04 — Versão 4.6.0: gráfico de barras ApexCharts no comparativo da etapa, PNG da prova com colunas alinhadas à tela e rodapé de máximo da etapa.
+- `1.40` — 2026-09-20 — Fallback indevido reduzido com normalização e diagnóstico do comentário Gemini.
+
+- `1.39` — 2026-09-20 — Instalação duplicada do frontend removida do deploy.
+
+- `1.38` — 2026-09-20 — Novo layout de email de prova e diagnóstico operacional do comentário Gemini.
+
+- `1.37` — 2026-09-20 — Comentários contextuais reforçados e probabilidade decorativa removida do campeonato.
+
+- `1.36` — 2026-09-20 — Configuração de pensamento e amostragem alinhada ao Gemini 3.x.
+
+- `1.35` — 2026-09-20 — Pontuação projetada separada da confiança probabilística.
+
+- `1.34` — 2026-09-20 — Corrigida a esperança de pontos com posições exclusivas e teto por tipo de prova.
+
+- `1.33` — 2026-09-20 — Removido JSON redundante da análise Gemini enviada por email.
+
+- `1.32` — 2026-09-20 — Corrigida a visualização e edição sincronizada das cores de equipes.
+
+- `1.31` — 2026-09-20 — Contratos estruturados do Gemini endurecidos para aposta e e-mail.
+
+- `1.30` — 2026-09-20 — Gemini resiliente, matriz de auditoria de apostas e UX dos filtros de Logs.
 
 - `1.23` — 2026-09-19 — Patch 3.8.2 conclui a Fase 9 com carga de 25 VUs, validação responsiva/acessível e correção do alvo do botão Sair.
 

@@ -58,6 +58,10 @@ def test_race_reminder_sends_only_missing_participants_in_bcc():
     assert recipients == 2
     assert send.call_args.args[0] == ""
     assert send.call_args.kwargs["cco"] == ["ana@example.com", "beto@example.com"]
+    body = send.call_args.args[2]
+    assert "Lembrete de aposta" in body
+    assert "Seu carro ainda está na garagem" in body
+    assert 'class="hero"' in body
 
 
 def test_user_reminder_has_one_direct_recipient_and_rejects_existing_bet():

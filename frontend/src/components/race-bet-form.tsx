@@ -24,6 +24,40 @@ function resolveDriverName(value: string, drivers: Driver[]) {
   return byToken.length === 1 ? byToken[0].name : value;
 }
 
+type DriverSelectorProps = {
+  id: string;
+  value: string;
+  options: Driver[];
+  disabled: boolean;
+  invalid?: boolean;
+  describedBy?: string;
+  onChange: (value: string) => void;
+  onCommit: () => void;
+};
+
+function DriverSelector({ id, value, options, disabled, invalid = false, describedBy, onChange, onCommit }: DriverSelectorProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const query = normalizeDriverQuery(value);
+  const visibleOptions = query ? options.filter((driver) => normalizeDriverQuery(driver.name).includes(query)) : options;
+  const listId = `${id}-options`;
+
+  return <div className="driver-selector" onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setIsOpen(false);
+      onCommit();
+    }
+  }}>
+    <input id={id} value={value} onChange={(event) => { onChange(event.target.value); setIsOpen(true); }} onFocus={() => setIsOpen(true)} onClick={() => setIsOpen(true)} onKeyDown={(event) => {
+      if (event.key === "Escape") setIsOpen(false);
+    }} disabled={disabled} placeholder="Digite o nome ou sobrenome" autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={isOpen} aria-controls={listId} aria-invalid={invalid} aria-describedby={describedBy} />
+    {isOpen ? <div className="driver-selector__options" id={listId} role="listbox" aria-label="Pilotos disponíveis">
+      {visibleOptions.length ? visibleOptions.map((driver) => <button key={driver.name} type="button" role="option" aria-selected={driver.name === value} onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(driver.name); setIsOpen(false); }}>
+        <span>{driver.name}</span><small>{driver.team || "Sem equipe"}</small>
+      </button>) : <p>Nenhum piloto encontrado.</p>}
+    </div> : null}
+  </div>;
+}
+
 export function RaceBetForm() {
   const { season } = useSeason();
   const [data, setData] = useState<Snapshot | null>(null);
@@ -69,8 +103,7 @@ export function RaceBetForm() {
   const valid = Boolean(selectedRace?.is_open && allocations.length >= (data?.rules.minimum_drivers ?? 1) && total === data?.rules.total_chips && allocations.every((item) => item.chips > 0 && item.chips <= data!.rules.max_chips_per_driver) && driversKnown && driversUnique && teamsValid && eleventhKnown && !eleventhConflicts);
 
   function addDriver() {
-    const driver = available[0];
-    if (driver) setAllocations((current) => [...current, { driver: driver.name, chips: 1 }]);
+    if (available.length) setAllocations((current) => [...current, { driver: "", chips: 1 }]);
   }
   function update(index: number, patch: Partial<Allocation>) { setAllocations((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item)); }
   function canonicalizeAllocation(index: number) { update(index, { driver: resolveDriverName(allocations[index]?.driver ?? "", data?.drivers ?? []) }); }
@@ -115,8 +148,7 @@ export function RaceBetForm() {
         return <div className={overLimit || unknownDriver ? "bet-allocation bet-allocation--invalid" : "bet-allocation"} key={index}>
           <span className="team-marker" style={{ background: getOptionalTeamMarkerBackground(driver?.team) }} aria-hidden="true" />
           <label>Piloto
-            <input list={`bet-driver-options-${index}`} value={allocation.driver} onChange={(event) => update(index, { driver: event.target.value })} onBlur={() => canonicalizeAllocation(index)} disabled={!selectedRace?.is_open} placeholder="Digite o nome ou sobrenome" autoComplete="off" aria-invalid={unknownDriver} />
-            <datalist id={`bet-driver-options-${index}`}>{rowOptions.map((item) => <option key={item.name} value={item.name}>{item.team}</option>)}</datalist>
+            <DriverSelector id={`bet-driver-${index}`} value={allocation.driver} options={rowOptions} onChange={(driver) => update(index, { driver })} onCommit={() => canonicalizeAllocation(index)} disabled={!selectedRace?.is_open} invalid={unknownDriver} />
             {unknownDriver ? <small className="bet-field-error">Selecione um piloto disponível.</small> : null}
           </label>
           <label>Fichas<input type="number" min="1" max={data.rules.max_chips_per_driver} value={allocation.chips} onChange={(event) => update(index, { chips: Number(event.target.value) })} disabled={!selectedRace?.is_open} aria-invalid={overLimit} aria-describedby={overLimit ? `chips-error-${index}` : undefined} />{overLimit ? <small className="bet-field-error" id={`chips-error-${index}`}>Máximo: {data.rules.max_chips_per_driver}</small> : null}</label>
@@ -124,8 +156,7 @@ export function RaceBetForm() {
         </div>;
       })}</div>
       <label className={eleventhConflicts || (eleventh !== "" && !eleventhKnown) ? "bet-eleventh bet-eleventh--invalid" : "bet-eleventh"}>Palpite para o 11º colocado
-        <input required list="bet-eleventh-options" value={eleventh} onChange={(event) => setEleventh(event.target.value)} onBlur={canonicalizeEleventh} disabled={!selectedRace?.is_open} placeholder="Digite o nome ou sobrenome" autoComplete="off" aria-invalid={Boolean(eleventh && (eleventhConflicts || !eleventhKnown))} aria-describedby={eleventhConflicts ? "eleventh-error" : undefined} />
-        <datalist id="bet-eleventh-options">{eleventhOptions.map((driver) => <option key={driver.name} value={driver.name}>{driver.team}</option>)}</datalist>
+        <DriverSelector id="bet-eleventh" value={eleventh} options={eleventhOptions} onChange={setEleventh} onCommit={canonicalizeEleventh} disabled={!selectedRace?.is_open} invalid={Boolean(eleventh && (eleventhConflicts || !eleventhKnown))} describedBy={eleventhConflicts ? "eleventh-error" : undefined} />
         {eleventhConflicts ? <small className="bet-field-error" id="eleventh-error">O piloto do 11º não pode estar entre os apostados.</small> : eleventh && !eleventhKnown ? <small className="bet-field-error">Selecione um piloto disponível.</small> : null}
       </label>
       <button className="primary-action bet-submit" type="submit" disabled={!valid || saving}>{saving ? "Registrando…" : data.current_bet ? "Atualizar minha aposta" : "Registrar minha aposta"}</button></section>

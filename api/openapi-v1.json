@@ -732,6 +732,17 @@
             ],
             "title": "Nome Prova"
           },
+          "origem_aposta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origem Aposta"
+          },
           "piloto_11": {
             "anyOf": [
               {
@@ -1272,6 +1283,12 @@
             "title": "Circuitos",
             "type": "integer"
           },
+          "fatos": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Fatos",
+            "type": "integer"
+          },
           "temporadas": {
             "minimum": 0.0,
             "title": "Temporadas",
@@ -1465,6 +1482,10 @@
           "position": {
             "title": "Position",
             "type": "integer"
+          },
+          "race_position": {
+            "title": "Race Position",
+            "type": "integer"
           }
         },
         "required": [
@@ -1472,6 +1493,7 @@
           "points",
           "maximum_percentage",
           "cumulative_points",
+          "race_position",
           "position"
         ],
         "title": "ClassificationRaceScore",
@@ -3833,6 +3855,20 @@
         "title": "TelemetryCurrentRules",
         "type": "object"
       },
+      "TelemetryCircuitFacts": {
+        "properties": {
+          "circuit_length_km": {"anyOf": [{"type": "number"}, {"type": "null"}], "title": "Circuit Length Km"},
+          "fastest_lap": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Fastest Lap"},
+          "first_grand_prix": {"anyOf": [{"type": "integer"}, {"type": "null"}], "title": "First Grand Prix"},
+          "laps": {"anyOf": [{"type": "integer"}, {"type": "null"}], "title": "Laps"},
+          "race_distance_km": {"anyOf": [{"type": "number"}, {"type": "null"}], "title": "Race Distance Km"},
+          "last_winner": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Last Winner"},
+          "last_fastest_lap": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Last Fastest Lap"},
+          "last_fastest_lap_year": {"anyOf": [{"type": "integer"}, {"type": "null"}], "title": "Last Fastest Lap Year"}
+        },
+        "title": "TelemetryCircuitFacts",
+        "type": "object"
+      },
       "TelemetryEvolutionPoint": {
         "properties": {
           "cumulative_points": {
@@ -3951,6 +3987,13 @@
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "circuit_facts": {
+            "anyOf": [
+              {"$ref": "#/components/schemas/TelemetryCircuitFacts"},
+              {"type": "null"}
+            ],
+            "title": "Circuit Facts"
           },
           "weather": {
             "anyOf": [
@@ -6522,6 +6565,49 @@
           }
         },
         "summary": "Calendar",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/v1/calendar/circuits/{circuit_id}/track.svg": {
+      "get": {
+        "operationId": "circuit_track_svg_api_v1_calendar_circuits__circuit_id__track_svg_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "circuit_id",
+            "required": true,
+            "schema": {
+              "title": "Circuit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Circuit Track Svg",
         "tags": [
           "calendar"
         ]

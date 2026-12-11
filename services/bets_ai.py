@@ -379,6 +379,15 @@ def _gerar_aposta_gemini(
     qtd_fichas = int(regras.get("quantidade_fichas", 15))
     fichas_max = int(regras.get("fichas_por_piloto", qtd_fichas))
     permite_mesma_equipe = bool(regras.get("mesma_equipe", False))
+    max_pilotos = min(len(pilotos_disponiveis), qtd_fichas)
+    if max_pilotos < min_pilotos or fichas_max < 1 or qtd_fichas < min_pilotos:
+        logger.warning("Regras inviáveis para geração Gemini; usando fallback local sem consumir chamada externa.")
+        return None
+    if not permite_mesma_equipe and "equipe" in pilotos_df.columns:
+        equipes_disponiveis = {str(eq).strip() for eq in pilotos_df["equipe"].tolist() if str(eq).strip()}
+        if len(equipes_disponiveis) < min_pilotos:
+            logger.warning("Equipes insuficientes para as regras vigentes; usando fallback local sem chamar Gemini.")
+            return None
 
     contexto_compacto_json, context_fallback_mode = _build_compact_prompt_payload(
         nome_prova=nome_prova,
@@ -423,6 +432,10 @@ def _gerar_aposta_gemini(
     user_prompt = (
         "Dados de entrada (JSON canônico compacto):\n"
         f"{contexto_compacto_json}\n"
+        f"A aposta DEVE usar entre {min_pilotos} e {max_pilotos} pilotos, "
+        f"somar exatamente {qtd_fichas} fichas, usar de 1 a {fichas_max} fichas por piloto, "
+        "não repetir pilotos e manter piloto_11 fora da lista pilotos. "
+        + ("Pilotos da mesma equipe são permitidos. " if permite_mesma_equipe else "Não escolha dois pilotos da mesma equipe. ") +
         "Gere uma aposta viável com este formato JSON EXATO: "
         "{\"pilotos\": [\"Nome\"], \"fichas\": [1,2], \"piloto_11\": \"Nome\"}."
     )
@@ -431,21 +444,30 @@ def _gerar_aposta_gemini(
         content = gerar_conteudo_gemini(
             system_instruction=system_prompt,
             prompt=user_prompt,
-            temperature=0.35,
             max_output_tokens=260,
             response_schema={
                 "type": "object",
                 "properties": {
-                    "pilotos": {"type": "array", "items": {"type": "string"}},
-                    "fichas": {"type": "array", "items": {"type": "integer"}},
-                    "piloto_11": {"type": "string"},
+                    "pilotos": {
+                        "type": "array", "minItems": min_pilotos, "maxItems": max_pilotos,
+                        "items": {"type": "string", "enum": pilotos_disponiveis},
+                        "description": "Pilotos únicos escolhidos para receber fichas.",
+                    },
+                    "fichas": {
+                        "type": "array", "minItems": min_pilotos, "maxItems": max_pilotos,
+                        "items": {"type": "integer", "minimum": 1, "maximum": fichas_max},
+                        "description": f"Valores alinhados a pilotos e cuja soma deve ser exatamente {qtd_fichas}.",
+                    },
+                    "piloto_11": {"type": "string", "enum": pilotos_disponiveis, "description": "Piloto que não pode constar em pilotos."},
                 },
                 "required": ["pilotos", "fichas", "piloto_11"],
                 "additionalProperties": False,
             },
+            operation_name="geracao_aposta",
         )
         parsed = _extrair_json_texto(content)
         if not parsed:
+            logger.warning("Gemini não produziu JSON utilizável para a aposta; usando fallback local.")
             return None
         if not _validar_formato_json_resposta(
             parsed,
@@ -454,6 +476,7 @@ def _gerar_aposta_gemini(
             fichas_max=fichas_max,
             min_pilotos=min_pilotos,
         ):
+            logger.warning("Gemini produziu aposta incompatível com as regras vigentes; usando fallback local.")
             return None
         pilotos = [str(p).strip() for p in parsed.get("pilotos", []) if str(p).strip()]
         fichas = [int(x) for x in parsed.get("fichas", [])]

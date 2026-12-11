@@ -27,15 +27,16 @@ def registrar_log_aposta(
 	ip_address: Optional[str] = None,
 	temporada: Optional[str] = None,
 	status: str = "Registrada",
+	origem_aposta: str = "manual",
 ) -> None:
-	# Apostas fora do prazo são classificadas como não efetivas no log,
-	# exceto apostas geradas automaticamente pelo sistema, que permanecem registradas.
-	if int(automatica or 0) > 0:
-		effective_status = status or "Registrada"
+	origin = str(origem_aposta or "manual").strip().lower()
+	if int(automatica or 0) > 0 or origin == "automatica":
+		origin = "automatica"
+		effective_status = "Registrada"
 	elif int(tipo_aposta or 0) == 1:
-		effective_status = "Não efetiva"
+		effective_status = "Não Registrada"
 	else:
-		effective_status = status or "Registrada"
+		effective_status = "Registrada"
 	try:
 		horario_dt = horario if isinstance(horario, datetime) else None
 		if horario_dt is None:
@@ -59,15 +60,22 @@ def registrar_log_aposta(
 			if not cols:
 				cur.close()
 				return
-			cur.execute(
-				"""
+			if "origem_aposta" in cols:
+				cur.execute("""
+				INSERT INTO log_apostas
+					(usuario_id, prova_id, apostador, aposta, nome_prova, pilotos, piloto_11,
+					 tipo_aposta, automatica, data, horario, ip_address, temporada, status, origem_aposta)
+				VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+				""", (usuario_id, prova_id, apostador, aposta, nome_prova, pilotos, piloto_11,
+					tipo_aposta, automatica, data_txt, horario_dt, ip_address, temporada, effective_status, origin))
+			else:
+				cur.execute("""
 				INSERT INTO log_apostas
 					(usuario_id, prova_id, apostador, aposta, nome_prova,
 					 pilotos, piloto_11, tipo_aposta, automatica, data, horario,
 					 ip_address, temporada, status)
 				VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-				""",
-				(
+				""", (
 					usuario_id,
 					prova_id,
 					apostador,
@@ -82,8 +90,7 @@ def registrar_log_aposta(
 					ip_address,
 					temporada,
 					effective_status,
-				),
-			)
+				))
 			cur.close()
 			conn.commit()
 	except Exception as exc:

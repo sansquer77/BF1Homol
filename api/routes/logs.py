@@ -16,7 +16,7 @@ from db.repo_observability import export_events, record_event
 from services.access_control import AuthenticatedContext
 
 router = APIRouter(prefix="/logs", tags=["logs"])
-BET_KINDS = frozenset({"on_time", "late", "automatic"})
+BET_KINDS = frozenset({"on_time", "late", "automatic", "no_ideas"})
 
 
 def _json_default(value):

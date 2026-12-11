@@ -816,6 +816,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar/circuits/{circuit_id}/track.svg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Circuit Track Svg */
+        get: operations["circuit_track_svg_api_v1_calendar_circuits__circuit_id__track_svg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calendar/participants": {
         parameters: {
             query?: never;
@@ -1470,6 +1487,8 @@ export interface components {
             ip_address?: string | null;
             /** Nome Prova */
             nome_prova?: string | null;
+            /** Origem Aposta */
+            origem_aposta?: string | null;
             /** Piloto 11 */
             piloto_11?: string | null;
             /** Pilotos */
@@ -1620,6 +1639,8 @@ export interface components {
         CircuitRefreshResponse: {
             /** Circuitos */
             circuitos: number;
+            /** Fatos */
+            fatos?: number;
             /** Temporadas */
             temporadas: number;
         };
@@ -1696,6 +1717,8 @@ export interface components {
             points: number;
             /** Position */
             position: number;
+            /** Race Position */
+            race_position: number;
         };
         /** ClassificationResponse */
         ClassificationResponse: {
@@ -2525,6 +2548,25 @@ export interface components {
             /** Total Chips */
             total_chips: number;
         };
+        /** TelemetryCircuitFacts */
+        TelemetryCircuitFacts: {
+            /** Circuit Length Km */
+            circuit_length_km?: number | null;
+            /** Fastest Lap */
+            fastest_lap?: string | null;
+            /** First Grand Prix */
+            first_grand_prix?: number | null;
+            /** Laps */
+            laps?: number | null;
+            /** Race Distance Km */
+            race_distance_km?: number | null;
+            /** Last Winner */
+            last_winner?: string | null;
+            /** Last Fastest Lap */
+            last_fastest_lap?: string | null;
+            /** Last Fastest Lap Year */
+            last_fastest_lap_year?: number | null;
+        };
         /** TelemetryEvolutionPoint */
         TelemetryEvolutionPoint: {
             /** Cumulative Points */
@@ -2572,6 +2614,7 @@ export interface components {
             time: string;
             /** Type */
             type: string;
+            circuit_facts?: components["schemas"]["TelemetryCircuitFacts"] | null;
             weather?: components["schemas"]["TelemetryWeather"] | null;
         };
         /** TelemetryRankingEntry */
@@ -4384,6 +4427,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RaceResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    circuit_track_svg_api_v1_calendar_circuits__circuit_id__track_svg_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circuit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": string;
                 };
             };
             /** @description Validation Error */

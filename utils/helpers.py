@@ -118,3 +118,51 @@ def get_bf1_logo_data_uri() -> str:
         str: Data URI da imagem BF1 (ex: data:image/png;base64,...)
     """
     return _bf1_logo_data_uri()
+
+
+_TRACK_EMAIL_META: dict[str, tuple[str, str, str]] = {
+    "albert_park": ("albert_park.svg", "Austrália", "🇦🇺"),
+    "shanghai": ("shanghai-1.svg", "China", "🇨🇳"),
+    "suzuka": ("suzuka-2.svg", "Japão", "🇯🇵"),
+    "bahrain": ("bahrain-1.svg", "Bahrein", "🇧🇭"),
+    "jeddah": ("jeddah-1.svg", "Arábia Saudita", "🇸🇦"),
+    "miami": ("miami-1.svg", "Estados Unidos", "🇺🇸"),
+    "villeneuve": ("villeneuve.svg", "Canadá", "🇨🇦"),
+    "monaco": ("monaco-6.svg", "Mônaco", "🇲🇨"),
+    "catalunya": ("catalunya.svg", "Espanha", "🇪🇸"),
+    "red_bull_ring": ("red_bull_ring.svg", "Áustria", "🇦🇹"),
+    "silverstone": ("silverstone.svg", "Reino Unido", "🇬🇧"),
+    "spa": ("spa.svg", "Bélgica", "🇧🇪"),
+    "hungaroring": ("hungaroring-3.svg", "Hungria", "🇭🇺"),
+    "zandvoort": ("zandvoort-5.svg", "Países Baixos", "🇳🇱"),
+    "monza": ("monza-7.svg", "Itália", "🇮🇹"),
+    "madring": ("madring.svg", "Espanha", "🇪🇸"),
+    "baku": ("baku-1.svg", "Azerbaijão", "🇦🇿"),
+    "marina_bay": ("marina_bay.svg", "Singapura", "🇸🇬"),
+    "americas": ("americas.svg", "Estados Unidos", "🇺🇸"),
+    "rodriguez": ("rodriguez.svg", "México", "🇲🇽"),
+    "interlagos": ("interlagos.svg", "Brasil", "🇧🇷"),
+    "vegas": ("vegas.svg", "Estados Unidos", "🇺🇸"),
+    "losail": ("losail.svg", "Catar", "🇶🇦"),
+    "yas_marina": ("yas_marina.svg", "Emirados Árabes Unidos", "🇦🇪"),
+}
+
+
+@lru_cache(maxsize=32)
+def get_track_email_visual(circuit_id: str | None) -> dict[str, str]:
+    """Retorna traçado embutido e identificação do país para emails de prova."""
+    key = str(circuit_id or "").strip().lower()
+    meta = _TRACK_EMAIL_META.get(key)
+    if not meta:
+        return {"circuit_id": key, "track_data_uri": "", "country": "", "flag": "🏁"}
+    filename, country, flag = meta
+    track_path = Path(__file__).resolve().parents[1] / "frontend" / "public" / "tracks" / filename
+    if not track_path.is_file():
+        return {"circuit_id": key, "track_data_uri": "", "country": country, "flag": flag}
+    encoded = base64.b64encode(track_path.read_bytes()).decode("ascii")
+    return {
+        "circuit_id": key,
+        "track_data_uri": f"data:image/svg+xml;base64,{encoded}",
+        "country": country,
+        "flag": flag,
+    }

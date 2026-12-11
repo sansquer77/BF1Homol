@@ -2,10 +2,11 @@
 tipo: arquitetura
 area: bf1
 status: implementado
-versao: 5.1
-atualizado: 2026-09-20
+versao: 5.4
+atualizado: 2026-09-28
 relacionados:
   - "[[02_regras_de_negocio]]"
+  - "[[specs/calendario-provas-e-pilotos]]"
   - "[[adr/0002-limites-de-camadas]]"
   - "[[adr/0003-nextjs-fastapi-e-compatibilidade-de-dados]]"
 tags: [arquitetura, "area/bf1", "status/implementado"]
@@ -15,7 +16,7 @@ aliases: ["Arquitetura do Sistema"]
 # Arquitetura do Sistema — BF1 V4
 
 > [!info] Status
-> **implementado** · área: `bf1` · atualizado em 2026-09-20 · runtime único Next.js/FastAPI.
+> **implementado** · área: `bf1` · atualizado em 2026-09-28 · runtime único Next.js/FastAPI.
 
 ## Visão geral
 
@@ -68,6 +69,17 @@ código de apresentação daquela linha integra o runtime ou o repositório atua
 O Excel mantém uma planilha `data` por tabela; o SQL é analisado por gramática
 restrita e nunca encaminhado como script arbitrário ao banco.
 
+Vetores SVG de circuitos são armazenados na coluna opcional
+`circuitos_f1.track_svg`, incluída nos backups tabulares existentes. O backend
+obtém vetores ausentes durante a atualização administrativa, valida o SVG antes
+de persistir e os serve por endpoint autenticado; os arquivos locais versionados
+continuam como fallback de apresentação. A atualização também faz backfill dos
+circuitos antigos sem desenho, com até oito downloads concorrentes; falhas
+individuais ficam pendentes para nova tentativa.
+O sincronizador mantém os IDs canônicos de Jolpica no banco e traduz, no limite
+da integração, os IDs que diferem no catálogo SVG (como `americas` para `austin`
+e `losail` para `lusail`).
+
 ## Cache e observabilidade
 
 Caches de leitura usam TTL e tags de domínio; escritas invalidam apenas tags
@@ -76,7 +88,11 @@ snapshot após resultados. Misses simultâneos da mesma chave são agrupados por
 processo, evitando cálculos duplicados, e uma invalidação concorrente impede a
 reinserção de valor obsoleto. O Next.js não mantém cache de dados de negócio.
 Logs de aplicação, acesso e segurança são
-estruturados no PostgreSQL, com `stdout/stderr` como contingência.
+estruturados no PostgreSQL, com `stdout/stderr` como contingência. Eventos
+`request_completed` são persistidos apenas para respostas HTTP diferentes de
+200; `application_logs` tem retenção padrão de 15 dias, aplicada no startup e
+diariamente durante a execução, ajustável por `APPLICATION_LOG_RETENTION_DAYS`.
+Uma trava advisory do PostgreSQL coordena a limpeza entre réplicas.
 
 ## Build e deploy
 
@@ -87,6 +103,14 @@ estruturados no PostgreSQL, com `stdout/stderr` como contingência.
 - Manifesto: `bf1homol-v4.yaml`.
 
 ## Changelog
+
+- `5.6` — 2026-09-28 — Retenção de logs de aplicação passa a executar diariamente com coordenação entre réplicas.
+
+- `5.5` — 2026-09-28 — Redução de ruído HTTP e retenção padrão de 15 dias para `application_logs`.
+
+- `5.4` — 2026-09-28 — Mapeamento explícito entre IDs canônicos de circuito e IDs do catálogo SVG.
+- `5.3` — 2026-09-28 — Primeira atualização faz backfill concorrente dos SVGs ausentes no catálogo.
+- `5.2` — 2026-09-28 — SVGs de circuitos persistidos em PostgreSQL e servidos pela API autenticada.
 
 - `5.1` — 2026-09-20 — Cache FastAPI ganha single-flight por chave; frontend permanece sem cache de dados de negócio.
 - `5.0` — 2026-09-19 — Arquitetura consolidada no runtime único V4 após retirada integral da apresentação antiga.

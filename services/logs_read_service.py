@@ -51,6 +51,7 @@ def list_betting_logs(
             return {"season": str(season), "scope": "individual", "pagination": _pagination(0, page, page_size), "items": []}
 
         status_expr = "status" if "status" in columns else "'Registrada'"
+        origin_expr = "origem_aposta" if "origem_aposta" in columns else "CASE WHEN COALESCE(automatica, 0) > 0 THEN 'automatica' ELSE 'manual' END"
         ip_expr = "ip_address" if "ip_address" in columns else "NULL"
         user_expr = user_col or "NULL"
         season_sources = [
@@ -80,11 +81,13 @@ def list_betting_logs(
         if bet_kind is not None:
             kind = str(bet_kind).strip().lower()
             if kind == "automatic":
-                where.append("COALESCE(automatica, 0) > 0")
+                where.append(f"({origin_expr} = 'automatica' OR COALESCE(automatica, 0) > 0)")
+            elif kind == "no_ideas":
+                where.append(f"{origin_expr} = 'sem_ideias'")
             elif kind == "late":
-                where.append("tipo_aposta = 1")
+                where.append(f"tipo_aposta = 1 AND COALESCE(automatica, 0) = 0 AND {origin_expr} != 'sem_ideias'")
             elif kind == "on_time":
-                where.append("tipo_aposta = 0")
+                where.append(f"tipo_aposta = 0 AND COALESCE(automatica, 0) = 0 AND {origin_expr} != 'sem_ideias'")
         if event_date is not None:
             where.append("SUBSTR(CAST(data AS TEXT), 1, 10) = %s")
             params.append(event_date.isoformat())
@@ -104,7 +107,7 @@ def list_betting_logs(
             "SELECT id, "
             f"{user_expr} AS usuario_id, data, horario, apostador, nome_prova, pilotos, aposta, "
             f"piloto_11, tipo_aposta, automatica, {ip_expr} AS ip_address, temporada, "
-            f"{status_expr} AS status FROM log_apostas{where_sql} "
+            f"{status_expr} AS status, {origin_expr} AS origem_aposta FROM log_apostas{where_sql} "
             "ORDER BY id DESC LIMIT %s OFFSET %s",
             tuple([*params, pagination["page_size"], offset]),
         )

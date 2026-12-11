@@ -2,8 +2,8 @@
 tipo: spec
 area: regras
 status: implementado
-versao: 1.3
-atualizado: 2026-09-19
+versao: 1.4
+atualizado: 2026-10-05
 relacionados: ["[[02_regras_de_negocio]]", "[[specs/pontuacao-de-provas]]", "[[specs/classificacao]]"]
 tags: [spec, "area/regras", "status/implementado"]
 aliases: ["Gestão de temporadas e regras"]
@@ -12,7 +12,7 @@ aliases: ["Gestão de temporadas e regras"]
 # Gestão de temporadas e regras
 
 > [!info] Status
-> **implementado** · área: `regras` · atualizado em 2026-09-19 · relacionados: [[02_regras_de_negocio]], [[specs/pontuacao-de-provas]], [[specs/classificacao]]
+> **implementado** · área: `regras` · atualizado em 2026-10-05 · relacionados: [[02_regras_de_negocio]], [[specs/pontuacao-de-provas]], [[specs/classificacao]]
 
 ## Problema
 
@@ -28,6 +28,9 @@ Centralizar configurações versionáveis de pontuação e associá-las às temp
 1. O Master cria ou seleciona uma regra.
 2. Configura tabelas Normal/Sprint, bônus, penalidades e descarte.
 3. Associa a regra à temporada; os cálculos posteriores usam essa associação.
+
+A tela apresenta a configuração de apostas, pontuação, bônus e penalidades em
+linguagem direta, sem referências de compatibilidade entre versões.
 
 ## Dados
 
@@ -98,6 +101,7 @@ Centralizar configurações versionáveis de pontuação e associá-las às temp
 
 ## Changelog
 
+- `1.4` — 2026-10-05 — Texto da tela Regras simplificado para remover referências visíveis a versões anteriores.
 - `1.3` — 2026-09-19 — Criação da próxima temporada portada para Cadastros V4 com autorização exclusiva do Master.
 
 - `1.2` — 2026-09-16 — Formaliza a separação responsiva dos filtros da aba Pontuação por posição.
